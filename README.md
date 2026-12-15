@@ -1,0 +1,169 @@
+# malscan-serverhosting
+
+Pemindai malware/webshell untuk server hosting **cPanel** dan situs **WordPress**, dalam satu skrip Bash.
+Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata, 2025–2026.
+
+**Default hanya-baca**: tanpa `--karantina`, tidak ada berkas yang diubah atau dipindah.
+
+## Daftar isi
+
+- [Fitur](#fitur)
+- [Kebutuhan](#kebutuhan)
+- [Pemasangan](#pemasangan)
+- [Pemakaian](#pemakaian)
+- [Contoh hasil](#contoh-hasil)
+- [Cara kerja](#cara-kerja)
+- [Alur kerja yang disarankan](#alur-kerja-yang-disarankan)
+- [Contoh cron](#contoh-cron)
+- [Tips & masalah umum](#tips--masalah-umum)
+- [Peringatan](#peringatan)
+
+## Fitur
+
+- Pindai berkas PHP (`.php`, `.phtml`, `.phar`, `.inc`, `.ico`, `.suspected`, …) dengan tanda tangan webshell/backdoor yang dikenal (FilesMan, b374k, IndoXploit, ALFA, WSO, `eval(base64_decode(...))`, `eval($_POST...)`, dll).
+- Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `auto_prepend_file` mencurigakan, dan `robots.txt` dengan sitemap domain asing.
+- `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, application password). **Hanya laporan.**
+- `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
+- Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
+- `--pulihkan`: kembalikan semua berkas dari satu karantina.
+- Jalan dengan `nice`/`ionice`, jadi aman untuk server produksi.
+
+## Kebutuhan
+
+- Linux, Bash ≥ 4, GNU coreutils/findutils/grep (dengan `-P`), `curl`
+- Dijalankan sebagai **root**
+- Opsional: cPanel (untuk `-u`/`-a`, pemetaan docroot), klien `mariadb`/`mysql` (untuk `--db`, memakai kredensial root dari `~/.my.cnf`), `mail` (untuk `--mail`)
+
+## Pemasangan
+
+```bash
+curl -fsSL -o /usr/local/sbin/malscan-serverhosting https://raw.githubusercontent.com/fahry2708/malscan-serverhosting/main/malscan-serverhosting.sh
+chmod 700 /usr/local/sbin/malscan-serverhosting
+malscan-serverhosting --version
+```
+
+Atau lewat git:
+
+```bash
+git clone https://github.com/fahry2708/malscan-serverhosting.git
+install -m 700 malscan-serverhosting/malscan-serverhosting.sh /usr/local/sbin/malscan-serverhosting
+```
+
+## Pemakaian
+
+```bash
+malscan-serverhosting -u userA -u userB          # pindai akun cPanel tertentu
+malscan-serverhosting -a --since 2026-01-01      # semua akun, hanya berkas yang berubah sejak tanggal itu
+malscan-serverhosting -p /var/www/html --db      # direktori bebas + cek database WordPress
+malscan-serverhosting -u userA --karantina       # pindai lalu karantina temuan TINGGI
+malscan-serverhosting --pulihkan /root/malscan-serverhosting/karantina/20260101-120000/manifest.tsv
+malscan-serverhosting -a --mail admin@example.com
+```
+
+| Opsi | Keterangan |
+|---|---|
+| `-u <user>` | akun cPanel (bisa berulang) |
+| `-a` | semua akun cPanel |
+| `-p <dir>` | direktori bebas (bisa berulang, tidak butuh cPanel) |
+| `--since YYYY-MM-DD` | hanya berkas yang berubah sejak tanggal ini |
+| `--db` | cek database WordPress (hanya laporan) |
+| `--karantina` | pindahkan temuan TINGGI ke karantina |
+| `--mail <alamat>` | kirim ringkasan via email |
+| `--dir <dir>` | direktori kerja (default `$MALSCAN_DIR` atau `/root/malscan-serverhosting`) |
+| `--pulihkan <manifest.tsv>` | kembalikan berkas dari karantina |
+
+## Struktur hasil
+
+```
+/root/malscan-serverhosting/
+├── scan/<waktu>/        laporan.tsv, ringkasan.txt, log.txt, berkas-php.lst, php-0byte.lst
+└── karantina/<waktu>/   manifest.tsv + berkas karantina (mode 000, struktur jalur asli)
+```
+
+Tingkat temuan:
+
+- **TINGGI**: tanda tangan webshell/backdoor yang hampir pasti; boleh dikarantina
+- **SEDANG**: mencurigakan, perlu dicek manual
+- **MANUAL**: TINGGI tapi di berkas inti; bersihkan isinya, jangan dihapus
+- **INFO**: jejak/sampah
+
+## Contoh hasil
+
+```
+== malscan-serverhosting 20261215-212036 | target: /home/userA | since=semua | karantina=1 | db=0
+-- berkas diperiksa: 4
+DIKARANTINA: /home/userA/public_html/favicon_abc.ico
+DIKARANTINA: /home/userA/public_html/shell.php
+malscan-serverhosting 20261215-212036 — /home/userA
+TINGGI: 3 | SEDANG: 2 | MANUAL: 1 | INFO: 1 | dikarantina: 2
+
+TINGGI  webshell               /home/userA/public_html/shell.php
+        eval(base64_decode(
+TINGGI  webshell               /home/userA/public_html/wp-includes/index.php
+        @$_POST["a"]($_
+SEDANG  mencurigakan           /home/userA/public_html/wp-content/uploads/2026/x.php
+        create_function(
+TINGGI  php-dalam-ico          /home/userA/public_html/favicon_abc.ico
+        <?php echo 1;
+SEDANG  php-di-uploads         /home/userA/public_html/wp-content/uploads/2026/x.php
+        30 byte 2026-12-15 21:20:36
+MANUAL  terlindung             /home/userA/public_html/wp-includes/index.php
+        TINGGI tapi berkas inti/terlindung — bersihkan isinya, jangan dihapus
+
+INFO    php-0-byte             /home/userA — 1 berkas (sisa malware yang dinetralkan pemindai)
+
+laporan: /root/malscan-serverhosting/scan/20261215-212036/laporan.tsv
+karantina: /root/malscan-serverhosting/karantina/20261215-212036  (pulihkan: ... --pulihkan .../manifest.tsv)
+```
+
+`laporan.tsv` berformat `tingkat<TAB>kategori<TAB>berkas<TAB>cuplikan`, jadi mudah diolah lagi:
+
+```bash
+awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.tsv | sort -u
+```
+
+## Cara kerja
+
+1. **Kumpulkan target.** Folder home akun cPanel (`-u`/`-a`) atau folder bebas (`-p`). Folder yang tidak relevan dilewati: `mail/`, `.trash/`, `.cagefs/`, `logs/`, `ssl/`, `node_modules/`, backup Softaculous/WordPress, dan sejenisnya.
+2. **Pindai berkas.** `find` mencari berkas PHP dan yang sejenis (maks 5 MB), lalu `grep` mencocokkan dua kelompok pola: **TINGGI** (webshell/backdoor pasti) dan **SEDANG** (obfuscation, `create_function`, `preg_replace /e`, kata kunci judol, dll).
+3. **Cek tambahan.** PHP di dalam `.ico`, PHP di `uploads/`, PHP 0 byte, `.htaccess` identik yang disebar massal, `auto_prepend_file` di `.user.ini`/`php.ini`/`.htaccess` (Wordfence diabaikan), dan `robots.txt` yang memasang sitemap domain milik orang lain.
+4. **Database (`--db`).** Membaca `DB_NAME` dan `$table_prefix` dari `wp-config.php`, lalu menjalankan query hanya-baca.
+5. **Karantina (`--karantina`).** Hanya temuan TINGGI yang bukan berkas inti. Status HTTP homepage dicek sebelum dan sesudah (lewat `127.0.0.1`). Kalau situs jadi error 5xx, berkas dari docroot itu langsung dikembalikan dan ditandai MANUAL.
+
+## Alur kerja yang disarankan
+
+1. Pindai dulu tanpa karantina: `malscan-serverhosting -u userA --db`
+2. Baca `ringkasan.txt`, cek temuan TINGGI/SEDANG satu per satu.
+3. Kalau temuan TINGGI memang benar, jalankan lagi dengan `--karantina`.
+4. Bersihkan manual berkas yang ditandai **MANUAL** (ganti core WordPress, edit `wp-config.php`/`functions.php`).
+5. Ganti password akun/WordPress/database, update plugin & tema, hapus admin asing.
+6. Pasang cron harian dengan `--since` supaya infeksi ulang cepat ketahuan.
+
+## Contoh cron
+
+```cron
+# pindai berkas yang berubah 2 hari terakhir, tiap malam, kirim ringkasan
+30 2 * * * /usr/local/sbin/malscan-serverhosting -a --since "$(date -d '2 days ago' +\%F)" --mail admin@example.com >/dev/null 2>&1
+```
+
+## Tips & masalah umum
+
+- **`Permission denied` saat menjalankan dari `/tmp`.** `/tmp` sering di-mount `noexec`. Jalankan dengan `bash malscan-serverhosting.sh ...` atau pasang di `/usr/local/sbin`.
+- **Server tanpa cPanel** (aaPanel, CyberPanel, VPS biasa): pakai `-p /var/www` atau `-p /home`. Pengecekan khusus cPanel otomatis dilewati.
+- **Server sibuk**: pakai `--since` supaya hanya berkas yang baru berubah yang dipindai.
+- **Ubah lokasi laporan**: `--dir /backup/malscan` atau `export MALSCAN_DIR=/backup/malscan`.
+- **Menambah tanda tangan sendiri**: edit variabel `SIG_TINGGI` / `SIG_SEDANG` (regex `grep -E`) di bagian atas skrip.
+
+## Peringatan
+
+- Tanda tangan berbasis pola bisa menghasilkan **false positive** (terutama tingkat SEDANG). Selalu periksa laporan sebelum menghapus apa pun.
+- Karantina **memindahkan** berkas. Simpan manifest untuk pemulihan.
+- Gunakan hanya di server yang Anda kelola atau yang Anda punya izin untuk memeriksanya.
+
+## Kontribusi
+
+Temu webshell atau pola spam baru? Silakan buka *issue* atau *pull request* berisi pola regex dan contoh cuplikan (tanpa data pribadi pelanggan).
+
+## Lisensi
+
+MIT. Lihat [LICENSE](LICENSE).
