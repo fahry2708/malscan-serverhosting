@@ -21,7 +21,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 ## Fitur
 
 - Pindai berkas PHP (`.php`, `.phtml`, `.phar`, `.inc`, `.ico`, `.suspected`, …) dengan tanda tangan webshell/backdoor yang dikenal (FilesMan, b374k, IndoXploit, ALFA, WSO, `eval(base64_decode(...))`, `eval($_POST...)`, dll).
-- Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `auto_prepend_file` mencurigakan, dan `robots.txt` dengan sitemap domain asing.
+- Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `.htaccess` yang menjalankan `.txt`/`.jpg` sebagai PHP, webshell yang disimpan sebagai `.txt`, `auto_prepend_file` mencurigakan (termasuk yang tujuannya hilang atau kosong), dan `robots.txt` dengan sitemap domain asing.
 - `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, application password). **Hanya laporan.**
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
 - Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
@@ -65,7 +65,7 @@ malscan-serverhosting -a --mail admin@example.com
 | `-u <user>` | akun cPanel (bisa berulang) |
 | `-a` | semua akun cPanel |
 | `-p <dir>` | direktori bebas (bisa berulang, tidak butuh cPanel) |
-| `--since YYYY-MM-DD` | hanya berkas yang berubah sejak tanggal ini |
+| `--since YYYY-MM-DD` | hanya berkas yang berubah sejak tanggal ini, menurut mtime **atau** ctime (tanggal yang dipalsukan dengan `touch` tetap ketahuan) |
 | `--db` | cek database WordPress (hanya laporan) |
 | `--karantina` | pindahkan temuan TINGGI ke karantina |
 | `--mail <alamat>` | kirim ringkasan via email |
@@ -76,7 +76,7 @@ malscan-serverhosting -a --mail admin@example.com
 
 ```
 /root/malscan-serverhosting/
-├── scan/<waktu>/        laporan.tsv, ringkasan.txt, log.txt, berkas-php.lst, php-0byte.lst
+├── scan/<waktu>/        laporan.tsv, ringkasan.txt, log.txt, target.lst, berkas-php.lst, php-0byte.lst, kode-goto.lst
 └── karantina/<waktu>/   manifest.tsv + berkas karantina (mode 000, struktur jalur asli)
 ```
 
@@ -124,9 +124,9 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 
 ## Cara kerja
 
-1. **Kumpulkan target.** Folder home akun cPanel (`-u`/`-a`) atau folder bebas (`-p`). Folder yang tidak relevan dilewati: `mail/`, `.trash/`, `.cagefs/`, `logs/`, `ssl/`, `node_modules/`, backup Softaculous/WordPress, dan sejenisnya.
+1. **Kumpulkan target.** Folder home akun cPanel (`-u`/`-a`) atau folder bebas (`-p`). Folder yang tidak relevan dilewati: `mail/`, `logs/`, `ssl/` di tingkat home akun, `.trash/`, `.cagefs/`, `node_modules/`, backup Softaculous/WordPress, dan sejenisnya.
 2. **Pindai berkas.** `find` mencari berkas PHP dan yang sejenis (maks 5 MB), lalu `grep` mencocokkan dua kelompok pola: **TINGGI** (webshell/backdoor pasti) dan **SEDANG** (obfuscation, `create_function`, `preg_replace /e`, kata kunci judol, dll).
-3. **Cek tambahan.** PHP di dalam `.ico`, PHP di `uploads/`, PHP 0 byte, `.htaccess` identik yang disebar massal, `auto_prepend_file` di `.user.ini`/`php.ini`/`.htaccess` (Wordfence diabaikan), dan `robots.txt` yang memasang sitemap domain milik orang lain.
+3. **Cek tambahan.** PHP di dalam `.ico`, PHP di `uploads/`, PHP 0 byte, `.htaccess` identik yang disebar massal, `auto_prepend_file` di `.user.ini`/`php.ini`/`.htaccess` (Wordfence, AIOS, dan Really Simple Security diabaikan kalau nama dan isinya cocok), dan `robots.txt` yang memasang sitemap domain milik orang lain.
 4. **Database (`--db`).** Membaca `DB_NAME` dan `$table_prefix` dari `wp-config.php`, lalu menjalankan query hanya-baca.
 5. **Karantina (`--karantina`).** Hanya temuan TINGGI yang bukan berkas inti. Status HTTP homepage dicek sebelum dan sesudah (lewat `127.0.0.1`). Kalau situs jadi error 5xx, berkas dari docroot itu langsung dikembalikan dan ditandai MANUAL.
 
@@ -156,6 +156,8 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 
 ## Peringatan
 
+- `--since` tidak akan menemukan infeksi yang lebih lama dari tanggalnya. Jalankan **scan penuh** minimal sekali sebelum mengandalkan cron harian.
+- PHP yang disisipkan di dalam gambar (`.jpg`, `.png`, dll) tidak dipindai isinya; yang dideteksi adalah `.htaccess` yang membuatnya bisa dijalankan.
 - Tanda tangan berbasis pola bisa menghasilkan **false positive** (terutama tingkat SEDANG). Selalu periksa laporan sebelum menghapus apa pun.
 - Karantina **memindahkan** berkas. Simpan manifest untuk pemulihan.
 - Gunakan hanya di server yang Anda kelola atau yang Anda punya izin untuk memeriksanya.

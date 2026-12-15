@@ -7,7 +7,7 @@
 #   malscan-serverhosting.sh -a                          pindai semua akun cPanel
 #   malscan-serverhosting.sh -p <direktori>              pindai direktori bebas (tanpa cPanel juga bisa)
 # Opsi:
-#   --since YYYY-MM-DD   hanya berkas yang berubah sejak tanggal ini
+#   --since YYYY-MM-DD   hanya berkas yang berubah sejak tanggal ini (mtime ATAU ctime)
 #   --db                 ikut cek database WordPress (hanya laporan)
 #   --karantina          pindahkan temuan TINGGI ke karantina (kecuali berkas terlindung)
 #   --mail <alamat>      kirim ringkasan via email (butuh perintah `mail`)
@@ -20,7 +20,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.0.0
+VERSION=1.1.0
 usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -79,51 +79,147 @@ for u in "${USERS[@]}"; do
   h=$(getent passwd "$u" | cut -d: -f6); [ -d "$h" ] && PATHS+=("$h") || echo "user tidak ditemukan: $u"
 done
 [ ${#PATHS[@]} -eq 0 ] && { echo "tidak ada target"; exit 1; }
-echo "== malscan-serverhosting $TS | target: ${PATHS[*]} | since=${SINCE:-semua} | karantina=$KARANTINA | db=$DODB"
+printf '%s\n' "${PATHS[@]}" > "$OUTDIR/target.lst"
+TARGET="${PATHS[*]}"; [ ${#PATHS[@]} -gt 5 ] && TARGET="${#PATHS[@]} direktori (daftar: $OUTDIR/target.lst)"
+echo "== malscan-serverhosting $TS | target: $TARGET | since=${SINCE:-semua} | karantina=$KARANTINA | db=$DODB"
 
-FINDOPT=(); [ -n "$SINCE" ] && FINDOPT=(-newermt "$SINCE")
-PRUNE='(/\.trash/|/\.cagefs/|/mail/|/\.cpanel/|/softaculous_backups/|/wordpress-backups/|/\.razor/|/\.spamassassin/|/ssl/|/logs/|/node_modules/|/wp-content/upgrade/|/vendor/composer/)'
+FINDOPT=(); [ -n "$SINCE" ] && FINDOPT=(\( -newermt "$SINCE" -o -newerct "$SINCE" \))   # ctime: tanggal berkas bisa dipalsukan dengan touch
+# mail/ssl/logs hanya dilewati di tingkat home akun, bukan folder bernama sama di dalam situs
+PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/softaculous_backups/|/wordpress-backups/|/\.razor/|/\.spamassassin/|/node_modules/|/wp-content/upgrade/|/vendor/composer/)'
 
 # ---------- tanda tangan ----------
 # TINGGI: hampir pasti webshell/backdoor (dari razia 2025–2026)
-SIG_TINGGI='FilesMan|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|WSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)'
+SIG_TINGGI='FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|WSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)'
 # SEDANG: perlu dilihat manusia
-SIG_SEDANG='goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|maxwin|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
+SIG_SEDANG='function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
+# Berkas sah yang memakai base64_decode($_GET/...) — hanya pola itu yang diabaikan, pola lain tetap dilaporkan
+ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-statistics|wp-super-cache|newsletter)/|/storage/framework/maintenance\.php$'
+# Pustaka lama yang wajar memakai create_function / preg_replace /e — hanya kedua pola itu yang diabaikan
+ALLOW_LIB='/(phpseclib|_?tcpdf[^/]*|dompdf|mpdf|adodb[^/]*|smarty|geshi|Mysqldump|simplepie)/'
+# Folder di uploads yang wajar berisi PHP (data plugin keamanan/backup/builder)
+ALLOW_UPLOADS='redux|aios|wp-staging|wpforms|elementor|woocommerce_uploads|wc-logs|wpcode|ithemes-security|wp-file-manager-pro|sucuri|pb_backupbuddy'
 PROTECT='(^|/)(wp-config\.php|index\.php|wp-load\.php|wp-settings\.php|wp-blog-header\.php|functions\.php|\.htaccess|\.user\.ini|php\.ini)$|/wp-admin/|/wp-includes/'
 
 add() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(printf '%s' "$4" | tr '\t\n' '  ' | cut -c1-160)" >> "$REP"; }
 
-# ---------- 1. pindai berkas PHP ----------
-LIST=$OUTDIR/berkas-php.lst; : > "$LIST"
-for P in "${PATHS[@]}"; do
-  nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' -o -name '*.suspected' \) \
-    -size +0 -size -5M "${FINDOPT[@]}" -print 2>/dev/null | grep -vE "$PRUNE" >> "$LIST"
-done
-echo "-- berkas diperiksa: $(wc -l < "$LIST")"
-tr '\n' '\0' < "$LIST" | nice -n19 xargs -0 -r -P2 -n400 grep -HoaE -m1 "$SIG_TINGGI" 2>/dev/null | while IFS= read -r l; do
-  f=${l%%:*}; add TINGGI webshell "$f" "${l#*:}"; done
-tr '\n' '\0' < "$LIST" | nice -n19 xargs -0 -r -P2 -n400 grep -HoaE -m1 "$SIG_SEDANG" 2>/dev/null | while IFS= read -r l; do
-  f=${l%%:*}; awk -F'\t' -v f="$f" '$3==f{x=1} END{exit !x}' "$REP" || add SEDANG mencurigakan "$f" "${l#*:}"; done
-# .ico berisi PHP = backdoor klasik
-grep -E '\.ico$' "$LIST" | while read -r f; do grep -qa '<?php' "$f" && add TINGGI php-dalam-ico "$f" "$(head -c 80 "$f")"; done
+# ---------- 1. telusuri berkas (sekali jalan per target) ----------
+LIST=$OUTDIR/berkas-php.lst; TXT=$OUTDIR/.txt.lst; CUR=$OUTDIR/.kini.lst; : > "$LIST"; : > "$TXT"
 
-# ---------- 2. PHP di uploads, berkas 0 byte, .htaccess sebaran, prepend, robots ----------
+# nilai auto_prepend/append yang aktif (komentar diabaikan)
+prepend_values() {
+  grep -aiE '^[^;#]*auto_(prepend|append)_file' "$1" | tr -d '\r' \
+    | sed -E "s/.*auto_(prepend|append)_file[\"']?[[:space:]]*=?[[:space:]]*//I; s/[\"']//g; s/[[:space:]]*;.*//; s/[[:space:]]+\$//" \
+    | grep -viE '^(none|off|disabled)?$' | sort -u
+}
+# prepend plugin keamanan yang sah: nama DAN isi harus cocok
+prepend_sah() {
+  case "${1##*/}" in
+    wordfence-waf.php) grep -qai 'wordfence' "$1";;
+    aios-bootstrap.php) grep -qai 'all-in-one-wp-security' "$1";;
+    advanced-headers.php) grep -qai 'Really Simple' "$1";;
+    *) return 1;;
+  esac
+}
+# apakah host ini milik akun (termasuk subdomain dari domainnya), atau sesuai nama folder situsnya?
+host_sendiri() {
+  local h=$1 own=$2 f=$3
+  case "$h" in example.com|cdn.attracta.com|localhost) return 0;; esac
+  while [[ "$h" == *.* ]]; do
+    grep -qxF "$h: $own" /etc/userdomains && return 0
+    [[ "$f" == *"/$h/"* ]] && return 0
+    h=${h#*.}
+  done
+  return 1
+}
+
 for P in "${PATHS[@]}"; do
-  find "$P" -xdev -path '*/wp-content/uploads/*' -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.phar' \) "${FINDOPT[@]}" 2>/dev/null \
-    | grep -vE "$PRUNE|/uploads/(redux|aios|wp-staging|wpforms|elementor|woocommerce_uploads|wc-logs|wpcode|ithemes-security|wp-file-manager-pro)/|/index\.php$" \
-    | while read -r f; do add SEDANG php-di-uploads "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
-  n0=$(find "$P" -xdev -name '*.php' -size 0 2>/dev/null | grep -vE "$PRUNE|/index\.php$" | tee -a "$OUTDIR/php-0byte.lst" | wc -l)
-  [ "$n0" -gt 0 ] && add INFO php-0-byte "$P" "$n0 berkas (sisa malware yang dinetralkan pemindai) → $OUTDIR/php-0byte.lst"
-  nh=$(find "$P" -xdev -name .htaccess -size 200c -exec md5sum {} + 2>/dev/null | awk '$1=="8c7693fb77f00074bc42c9120a47d07c"' | wc -l)
+  nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' \
+    -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \) \
+    -size -5M "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
+  awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|php[0-9]|phar|inc|ico|suspected)$/{print $2}' "$CUR" >> "$LIST"
+  awk -F'\t' '$1>0 && $1<524288 && $2 ~ /\.txt$/{print $2}' "$CUR" >> "$TXT"
+
+  # PHP di uploads
+  awk -F'\t' '$2 ~ /\/wp-content\/uploads\/.*\.(php|phtml|phar)$/{print $2}' "$CUR" | grep -vE "/uploads/($ALLOW_UPLOADS)/|/index\.php$" \
+    | while IFS= read -r f; do add SEDANG php-di-uploads "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
+
+  # PHP 0 byte
+  n0=$(awk -F'\t' '$1==0 && $2 ~ /\.php$/ && $2 !~ /\/index\.php$/{print $2}' "$CUR" | tee -a "$OUTDIR/php-0byte.lst" | wc -l)
+  [ "$n0" -gt 0 ] && add INFO php-0-byte "$P" "$n0 berkas (bisa sisa malware yang dinetralkan, bisa memang kosong) → $OUTDIR/php-0byte.lst"
+
+  # .htaccess identik yang disebar
+  nh=$(awk -F'\t' '$1==200 && $2 ~ /\/\.htaccess$/{print $2}' "$CUR" | tr '\n' '\0' | xargs -0 -r md5sum 2>/dev/null | grep -c '^8c7693fb77f00074bc42c9120a47d07c')
   [ "$nh" -gt 20 ] && add INFO htaccess-sebaran "$P" "$nh .htaccess rewrite WP identik disebar (jejak peretas)"
-  grep -rlaE --include='.user.ini' --include='php.ini' --include='.htaccess' 'auto_(prepend|append)_file' "$P" 2>/dev/null \
-    | grep -vE "$PRUNE" | while read -r f; do v=$(grep -aoE 'auto_(prepend|append)_file\S*\s*=?\s*\S+' "$f" | head -1); case "$v" in *wordfence-waf*|*Wordfence*) ;; *) add SEDANG auto-prepend "$f" "$v";; esac; done
-  find "$P" -xdev -maxdepth 3 -name robots.txt 2>/dev/null | while read -r f; do
-    grep -aiE '^\s*Sitemap:' "$f" | grep -aoiE 'https?://[^/ ]+' | while read -r s; do
-      own=$(stat -c %U "$f"); h=${s#*://}; h=${h#www.}
-      [ -f /etc/userdomains ] || continue
-      grep -qE "^${h//./\\.}: ${own}\$" /etc/userdomains || add SEDANG robots-sitemap-asing "$f" "$s"; done; done
+
+  # .htaccess yang membuat berkas non-PHP dijalankan sebagai PHP
+  awk -F'\t' '$2 ~ /\/\.htaccess$/{print $2}' "$CUR" | tr '\n' '\0' \
+    | xargs -0 -r grep -laiE '^\s*Add(Handler|Type)\s+\S*php\S*\s.*\.?\b(txt|jpe?g|gif|png|ico|css|xml|html?)\b' 2>/dev/null \
+    | while IFS= read -r f; do add SEDANG htaccess-handler-php "$f" "$(grep -aiE -m1 '^\s*Add(Handler|Type)\s+\S*php' "$f")"; done
+
+  # auto_prepend/append: satu temuan per berkas tujuan
+  awk -F'\t' '$2 ~ /\/(\.htaccess|\.user\.ini|php\.ini)$/{print $2}' "$CUR" | tr '\n' '\0' \
+    | xargs -0 -r grep -laiE 'auto_(prepend|append)_file' 2>/dev/null | while IFS= read -r f; do
+      prepend_values "$f" | while IFS= read -r v; do
+        case "$v" in /*) t=$v;; *) t=$(dirname "$f")/$v;; esac
+        printf '%s\t%s\n' "$t" "$f"; done; done \
+    | sort | awk -F'\t' '$1!=t{if(t!="")print t"\t"f"\t"n; t=$1; f=$2; n=0} {n++} END{if(t!="")print t"\t"f"\t"n}' \
+    | while IFS=$'\t' read -r t f n; do
+        if [ ! -e "$t" ]; then add SEDANG auto-prepend "$f" "tujuan TIDAK ADA, situs bisa error: $t ($n konfigurasi)"
+        elif [ ! -s "$t" ]; then add INFO auto-prepend-kosong "$f" "tujuan 0 byte, kemungkinan sisa infeksi: $t ($n konfigurasi)"
+        elif grep -qaE "$SIG_TINGGI" "$t"; then add MANUAL auto-prepend-webshell "$f" "memuat webshell $t ($n konfigurasi) — hapus baris prepend dulu, baru berkasnya"
+        elif prepend_sah "$t"; then :
+        elif head -c 400 "$t" | grep -qa 'ionCube'; then add SEDANG auto-prepend "$f" "terenkripsi ionCube, isi tidak bisa dicek: $t ($n konfigurasi)"
+        else add SEDANG auto-prepend "$f" "$t ($n konfigurasi)"; fi; done
+
+  # robots.txt dengan sitemap domain asing (butuh cPanel; selalu dicek, tidak mengikuti --since)
+  [ -f /etc/userdomains ] && find "$P" -xdev -maxdepth 3 -name robots.txt 2>/dev/null | grep -vE "$PRUNE" | while IFS= read -r f; do
+    own=$(stat -c %U "$f")
+    grep -aiE '^\s*Sitemap:' "$f" | grep -aoiE 'https?://[^/[:space:]]+' | tr 'A-Z' 'a-z' | sed -E 's#^https?://(www\.)?##; s/:[0-9]+$//' | sort -u \
+      | while IFS= read -r h; do host_sendiri "$h" "$own" "$f" || add SEDANG robots-sitemap-asing "$f" "$h"; done; done
 done
+echo "-- berkas diperiksa: $(wc -l < "$LIST") PHP, $(wc -l < "$TXT") txt"
+
+# ---------- 2. tanda tangan ----------
+# keluaran grep -Z: <berkas>\0<cuplikan>\n, aman untuk nama berkas yang mengandung ':'
+# tiap proses paralel menulis ke berkas sendiri supaya keluarannya tidak tercampur
+cocok() {
+  local d; d=$(mktemp -d "$OUTDIR/.cocok.XXXXXX") || return 1
+  tr '\n' '\0' < "$2" | nice -n19 xargs -0 -r -P2 -n400 sh -c 'p=$1; o=$(mktemp "$2/XXXXXXXX") || exit 1; shift 2; grep -HZoaE -m1 -e "$p" -- "$@" > "$o" 2>/dev/null; :' _ "$1" "$d"
+  find "$d" -type f -exec cat {} +; rm -rf "$d"
+}
+declare -A LIHAT
+while IFS= read -r -d '' f && IFS= read -r m; do
+  [ -n "${LIHAT[$f]}" ] && continue
+  LIHAT["$f"]=1
+  # berkas yang menyebut >=3 nama webshell berbeda biasanya detektor keamanan → cek manual, jangan dikarantina
+  if [[ "$m" =~ ^(FilesM|b374k|IndoXploit|alfa|WSO|Mini) ]] \
+     && [ "$(grep -aoiE 'filesman|b374k|indoxploit|c99|r57|\bwso\b|alfashell|weevely' "$f" | tr 'A-Z' 'a-z' | sort -u | wc -l)" -ge 3 ] \
+     && ! grep -qaE '(eval|assert|system|passthru|shell_exec|popen|proc_open)\(\s*@?\$' "$f"; then
+    add SEDANG daftar-nama-webshell "$f" "menyebut beberapa nama webshell, mungkin detektor keamanan"; continue
+  fi
+  add TINGGI webshell "$f" "$m"
+done < <(cocok "$SIG_TINGGI" "$LIST")
+while IFS= read -r -d '' f && IFS= read -r m; do
+  [ -n "${LIHAT[$f]}" ] && continue
+  [[ "$m" == base64_decode* && "$f" =~ $ALLOW_B64 ]] && continue
+  [[ "$m" == create_function* || "$m" == preg_replace* ]] && [[ "${f,,}" =~ ${ALLOW_LIB,,} ]] && continue
+  # kode teracak "goto": dikumpulkan, dilaporkan per folder
+  [[ "$m" == goto* ]] && { LIHAT["$f"]=1; echo "$f" >> "$OUTDIR/kode-goto.lst"; continue; }
+  LIHAT["$f"]=1; add SEDANG mencurigakan "$f" "$m"
+done < <(cocok "$SIG_SEDANG" "$LIST")
+[ -s "$OUTDIR/kode-goto.lst" ] && while read -r n d; do
+  add SEDANG kode-teracak-goto "$d" "$n berkas di folder ini → $OUTDIR/kode-goto.lst"
+done < <(sed 's#/[^/]*$##' "$OUTDIR/kode-goto.lst" | sort | uniq -c)
+# .ico berisi PHP = backdoor klasik
+while IFS= read -r f; do
+  [ -z "${LIHAT[$f]}" ] && grep -qa '<?php' "$f" && add TINGGI php-dalam-ico "$f" "$(head -c 80 "$f" | tr -d '\0')"
+done < <(grep -E '\.ico$' "$LIST")
+# webshell disimpan sebagai .txt (dijalankan lewat include, prepend, atau handler)
+while IFS= read -r -d '' f && IFS= read -r m; do
+  [ -n "${LIHAT[$f]}" ] && continue
+  LIHAT["$f"]=1; grep -qaE '<\?(php|=)' "$f" && add SEDANG webshell-dalam-txt "$f" "$m"
+done < <(cocok "$SIG_TINGGI" "$TXT")
+rm -f "$CUR" "$TXT"
 
 # ---------- 3. database WordPress (hanya laporan) ----------
 MYSQL=$(command -v mariadb || command -v mysql)
@@ -188,9 +284,9 @@ fi
 # ---------- ringkasan ----------
 SUM=$OUTDIR/ringkasan.txt
 {
-  echo "malscan-serverhosting $TS — ${PATHS[*]}"
+  echo "malscan-serverhosting $TS — $TARGET"
   echo "TINGGI: $(awk -F'\t' '$1=="TINGGI"' "$REP" | wc -l) | SEDANG: $(awk -F'\t' '$1=="SEDANG"' "$REP" | wc -l) | MANUAL: $(awk -F'\t' '$1=="MANUAL"' "$REP" | wc -l) | INFO: $(awk -F'\t' '$1=="INFO"' "$REP" | wc -l) | dikarantina: $QN"
-  echo; awk -F'\t' 'NR>1 && $1!="INFO"{printf "%-7s %-22s %s\n        %s\n",$1,$2,$3,$4}' "$REP" | head -200
+  echo; for t in TINGGI MANUAL SEDANG; do awk -F'\t' -v t="$t" '$1==t{printf "%-7s %-22s %s\n        %s\n",$1,$2,$3,$4}' "$REP"; done | head -400
   echo; awk -F'\t' '$1=="INFO"{printf "INFO    %-22s %s — %s\n",$2,$3,$4}' "$REP"
   echo; echo "laporan: $REP"
   [ $KARANTINA -eq 1 ] && echo "karantina: $QDIR  (pulihkan: $0 --pulihkan $QDIR/manifest.tsv)"
