@@ -22,7 +22,9 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 
 - Pindai berkas PHP (`.php`, `.phtml`, `.phar`, `.inc`, `.ico`, `.suspected`, …) dengan tanda tangan webshell/backdoor yang dikenal (FilesMan, b374k, IndoXploit, ALFA, WSO, `eval(base64_decode(...))`, `eval($_POST...)`, dll).
 - Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `.htaccess` yang menjalankan `.txt`/`.jpg` sebagai PHP, webshell yang disimpan sebagai `.txt`, `auto_prepend_file` mencurigakan (termasuk yang tujuannya hilang atau kosong), dan `robots.txt` dengan sitemap domain asing.
-- `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, application password). **Hanya laporan.**
+- Deteksi backdoor di `wp-content/mu-plugins` (kode di sini selalu jalan), folder plugin bernama hash, dan PHP bernama acak di folder aset/gambar.
+- Kurangi salah deteksi: log CodeIgniter, aturan plugin keamanan, dan `eval(...)` yang cuma disebut di komentar tidak lagi ditandai TINGGI.
+- `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, opsi berisi PHP base64, application password). **Hanya laporan.**
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
 - Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
 - `--pulihkan`: kembalikan semua berkas dari satu karantina.

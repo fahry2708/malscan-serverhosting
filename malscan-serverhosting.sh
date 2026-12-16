@@ -20,7 +20,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.1.0
+VERSION=1.2.0
 usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -89,13 +89,20 @@ PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/soft
 
 # ---------- tanda tangan ----------
 # TINGGI: hampir pasti webshell/backdoor (dari razia 2025–2026)
-SIG_TINGGI='FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|WSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)'
+SIG_TINGGI='FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].{0,600}eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
 # SEDANG: perlu dilihat manusia
 SIG_SEDANG='function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
 # Berkas sah yang memakai base64_decode($_GET/...) — hanya pola itu yang diabaikan, pola lain tetap dilaporkan
 ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-statistics|wp-super-cache|newsletter)/|/storage/framework/maintenance\.php$'
 # Pustaka lama yang wajar memakai create_function / preg_replace /e — hanya kedua pola itu yang diabaikan
 ALLOW_LIB='/(phpseclib|_?tcpdf[^/]*|dompdf|mpdf|adodb[^/]*|smarty|geshi|Mysqldump|simplepie)/'
+# Plugin keamanan yang menyebut nama eksploit di aturannya — diturunkan ke SEDANG, tidak dikarantina
+ALLOW_WP2SHELL='/wp-content/plugins/(hide-my-wp|compromise-scanner-for-wp2shell|page-optimization)/'
+# Log CodeIgniter: hanya aman kalau baris pertamanya menghentikan eksekusi (defined BASEPATH)
+LOG_CI='/logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$'
+# Isi mu-plugins yang tidak wajar (kode di sini selalu jalan dan tidak terlihat di daftar plugin biasa)
+SIG_MU='wp_create_user|wp_insert_user|wp_set_auth_cookie|raw\.githubusercontent\.com|base64_decode\(|file_put_contents\(|eval\('
+ALLOW_MU='endurance-page-cache|sso(-loader)?|elementor-safe-mode|wp-stack-cache|health-check-troubleshooting-mode|burst_rest_api_optimizer|pgopt-[a-z-]+|really-simple-ssl[a-z-]*'
 # Folder di uploads yang wajar berisi PHP (data plugin keamanan/backup/builder)
 ALLOW_UPLOADS='redux|aios|wp-staging|wpforms|elementor|woocommerce_uploads|wc-logs|wpcode|ithemes-security|wp-file-manager-pro|sucuri|pb_backupbuddy'
 PROTECT='(^|/)(wp-config\.php|index\.php|wp-load\.php|wp-settings\.php|wp-blog-header\.php|functions\.php|\.htaccess|\.user\.ini|php\.ini)$|/wp-admin/|/wp-includes/'
@@ -143,6 +150,16 @@ for P in "${PATHS[@]}"; do
   awk -F'\t' '$2 ~ /\/wp-content\/uploads\/.*\.(php|phtml|phar)$/{print $2}' "$CUR" | grep -vE "/uploads/($ALLOW_UPLOADS)/|/index\.php$" \
     | while IFS= read -r f; do add SEDANG php-di-uploads "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
 
+  # plugin bernama hash dan PHP bernama acak di folder aset (pola unggahan massal)
+  awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aoE '^.*/wp-content/plugins/[0-9a-f]{32}/' | sort -u \
+    | while IFS= read -r f; do add SEDANG plugin-nama-acak "$f" "nama folder plugin berupa hash, biasanya unggahan peretas"; done
+  awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aE '/(assets|images?|img|css|js|fonts|media)/[0-9a-f]{10,16}(index)?\.php$' \
+    | while IFS= read -r f; do add SEDANG php-nama-acak "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
+
+  # mu-plugins dengan fungsi berbahaya
+  awk -F'\t' '$1>0 && $2 ~ /\/wp-content\/mu-plugins\/[^\/]*\.php$/{print $2}' "$CUR" | grep -vE "/($ALLOW_MU)\.php$" | while IFS= read -r f; do
+    m=$(grep -aoE "$SIG_MU" "$f" | sort -u | tr '\n' ' '); [ -n "$m" ] && add SEDANG mu-plugin "$f" "$m"; done
+
   # PHP 0 byte
   n0=$(awk -F'\t' '$1==0 && $2 ~ /\.php$/ && $2 !~ /\/index\.php$/{print $2}' "$CUR" | tee -a "$OUTDIR/php-0byte.lst" | wc -l)
   [ "$n0" -gt 0 ] && add INFO php-0-byte "$P" "$n0 berkas (bisa sisa malware yang dinetralkan, bisa memang kosong) → $OUTDIR/php-0byte.lst"
@@ -187,7 +204,7 @@ cocok() {
   tr '\n' '\0' < "$2" | nice -n19 xargs -0 -r -P2 -n400 sh -c 'p=$1; o=$(mktemp "$2/XXXXXXXX") || exit 1; shift 2; grep -HZoaE -m1 -e "$p" -- "$@" > "$o" 2>/dev/null; :' _ "$1" "$d"
   find "$d" -type f -exec cat {} +; rm -rf "$d"
 }
-declare -A LIHAT
+declare -A LIHAT; LOGN=0
 while IFS= read -r -d '' f && IFS= read -r m; do
   [ -n "${LIHAT[$f]}" ] && continue
   LIHAT["$f"]=1
@@ -197,8 +214,18 @@ while IFS= read -r -d '' f && IFS= read -r m; do
      && ! grep -qaE '(eval|assert|system|passthru|shell_exec|popen|proc_open)\(\s*@?\$' "$f"; then
     add SEDANG daftar-nama-webshell "$f" "menyebut beberapa nama webshell, mungkin detektor keamanan"; continue
   fi
+  if [[ "$f" =~ $LOG_CI ]] && head -n1 "$f" | grep -qaE "^<\?php +defined\(.BASEPATH.\) +OR +exit"; then
+    LOGN=$((LOGN+1)); continue
+  fi
+  [[ "$m" == wp2shell && "$f" =~ $ALLOW_WP2SHELL ]] && { add SEDANG aturan-keamanan "$f" "$m — kemungkinan aturan plugin keamanan"; continue; }
+  # eval(...) yang hanya disebut di komentar atau teks, bukan kode yang jalan
+  if [[ "$m" =~ ^eval\( ]] && ! grep -aE 'eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(' "$f" | grep -vE '^\s*(//|\*|#)[^?]*$' | grep -qvE 'base64_decode\(\s*(\)|\.\.\.)' \
+     && ! grep -aE "$SIG_TINGGI" "$f" | grep -qvE 'eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)'; then
+    add SEDANG eval-di-komentar "$f" "$m"; continue
+  fi
   add TINGGI webshell "$f" "$m"
 done < <(cocok "$SIG_TINGGI" "$LIST")
+[ $LOGN -gt 0 ] && add INFO log-aplikasi "-" "$LOGN log CodeIgniter mencatat percobaan serangan (bukan webshell)"
 while IFS= read -r -d '' f && IFS= read -r m; do
   [ -n "${LIHAT[$f]}" ] && continue
   [[ "$m" == base64_decode* && "$f" =~ $ALLOW_B64 ]] && continue
@@ -237,6 +264,8 @@ if [ $DODB -eq 1 ]; then
       [ -n "$a" ] && [ "$a" != NULL ] && add SEDANG db-admin-baru "$W" "$DB: $a"
       o=$(q "select group_concat(option_name) from \`${PF}options\` where option_name not like '%transient%' and option_value regexp 'eval\\\\(|base64_decode\\\\(|<script[^>]+src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|String\\\\.fromCharCode\\\\(|kinroyal'")
       [ -n "$o" ] && [ "$o" != NULL ] && add SEDANG db-opsi-mencurigakan "$W" "$DB: $o"
+      b=$(q "select group_concat(option_name) from \`${PF}options\` where option_value like 'PD9waH%'")
+      [ -n "$b" ] && [ "$b" != NULL ] && add SEDANG db-opsi-php "$W" "$DB: opsi berisi PHP base64: $b"
       p=$(q "select count(*) from \`${PF}posts\` where post_type<>'revision' and post_content regexp '<script[^>]*src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|eval\\\\(|String\\\\.fromCharCode\\\\(|atob\\\\('")
       [ "${p:-0}" -gt 0 ] && add SEDANG db-script-di-pos "$W" "$DB: $p pos"
       ap=$(q "select count(*) from \`${PF}usermeta\` where meta_key='_application_passwords' and length(meta_value)>10")
