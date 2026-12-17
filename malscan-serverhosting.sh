@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.2.3
+VERSION=1.2.4
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -351,4 +351,6 @@ SUM=$OUTDIR/ringkasan.txt
 } > "$SUM"
 cat "$SUM"
 [ -n "$MAILTO" ] && LC_ALL=C.UTF-8 mail -s "[malscan-serverhosting] $(hostname -s) $TS — $(sed -n 2p "$SUM")" "$MAILTO" < "$SUM"
+# di bawah systemd, proses kirim MTA ikut dimatikan begitu skrip selesai: beri waktu dulu
+[ -n "$MAILTO" ] && [ -n "$INVOCATION_ID" ] && sleep 30
 exit 0
