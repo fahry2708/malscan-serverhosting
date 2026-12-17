@@ -9,6 +9,7 @@
 # Opsi:
 #   --since YYYY-MM-DD   hanya berkas yang berubah sejak tanggal ini (mtime ATAU ctime)
 #   --db                 ikut cek database WordPress (hanya laporan)
+#   --db-saja            hanya cek database, berkas tidak dipindai (cepat)
 #   --karantina          pindahkan temuan TINGGI ke karantina (kecuali berkas terlindung)
 #   --mail <alamat>      kirim ringkasan via email (butuh perintah `mail`)
 #   --dir <direktori>    direktori kerja laporan & karantina (default: $MALSCAN_DIR atau /root/malscan-serverhosting)
@@ -20,13 +21,13 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.2.1
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+VERSION=1.2.2
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
 
 BASE=${MALSCAN_DIR:-/root/malscan-serverhosting}
-USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; KARANTINA=0; MAILTO=""; RESTORE=""
+USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; DBONLY=0; KARANTINA=0; MAILTO=""; RESTORE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     -p) need "$1" "$2"; [ -d "$2" ] || die "direktori tidak ada: $2"; PATHS+=("$(readlink -f "$2")"); shift 2;;
     --since) need "$1" "$2"; date -d "$2" >/dev/null 2>&1 || die "tanggal tidak valid: $2"; SINCE="$2"; shift 2;;
     --db) DODB=1; shift;;
+    --db-saja) DODB=1; DBONLY=1; shift;;
     --karantina) KARANTINA=1; shift;;
     --mail) need "$1" "$2"; MAILTO="$2"; shift 2;;
     --dir) need "$1" "$2"; BASE="$2"; shift 2;;
@@ -46,6 +48,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" -eq 0 ] || die "harus dijalankan sebagai root"
+# systemd/cron bisa jalan tanpa HOME, akibatnya ~/.my.cnf tidak terbaca dan cek database gagal
+[ -n "$HOME" ] || { HOME=$(getent passwd 0 | cut -d: -f6); export HOME=${HOME:-/root}; }
 TS=$(date +%Y%m%d-%H%M%S)
 OUTDIR=$BASE/scan/$TS
 QDIR=$BASE/karantina/$TS
@@ -89,9 +93,9 @@ PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/soft
 
 # ---------- tanda tangan ----------
 # TINGGI: hampir pasti webshell/backdoor (dari razia 2025–2026)
-SIG_TINGGI='FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].*eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
+SIG_TINGGI='GSOCKET_PORT=|GS_OWNER=|GS_HOST=[0-9]|planted shell|HERMES_WPR_OK|IST_TXT_URL|FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].*eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
 # SEDANG: perlu dilihat manusia
-SIG_SEDANG='function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
+SIG_SEDANG='\$_(GET|POST|REQUEST|COOKIE)\[.k.\] ?[!=]==? ?(.[^=;)]{4,40}.\)|\$[A-Za-z_]+\))|array\( ?.(shell_exec|system|exec|passthru). ?, ?.(shell_exec|system|exec|passthru). ?,|array_column\(\$_FILES|function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
 # Berkas sah yang memakai base64_decode($_GET/...) — hanya pola itu yang diabaikan, pola lain tetap dilaporkan
 ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-statistics|wp-super-cache|newsletter)/|/storage/framework/maintenance\.php$'
 # Pustaka lama yang wajar memakai create_function / preg_replace /e — hanya kedua pola itu yang diabaikan
@@ -101,8 +105,10 @@ ALLOW_WP2SHELL='/wp-content/plugins/(hide-my-wp|compromise-scanner-for-wp2shell|
 # Log CodeIgniter: hanya aman kalau baris pertamanya menghentikan eksekusi (defined BASEPATH)
 LOG_CI='/logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$'
 # Isi mu-plugins yang tidak wajar (kode di sini selalu jalan dan tidak terlihat di daftar plugin biasa)
-SIG_MU='wp_create_user|wp_insert_user|wp_set_auth_cookie|raw\.githubusercontent\.com|base64_decode\(|file_put_contents\(|eval\('
+SIG_MU='shell_exec|passthru|proc_open|wp_create_user|wp_insert_user|wp_set_auth_cookie|raw\.githubusercontent\.com|base64_decode\(|file_put_contents\(|eval\('
 ALLOW_MU='endurance-page-cache|sso(-loader)?|elementor-safe-mode|wp-stack-cache|health-check-troubleshooting-mode|burst_rest_api_optimizer|pgopt-[a-z-]+|really-simple-ssl[a-z-]*'
+# Parameter rahasia ?k=... yang digabung dengan salah satu ini = pintu belakang
+SIG_AKSI='(shell_exec|system|passthru|popen|proc_open)\(|.(shell_exec|passthru).,|DB_PASSWORD'
 # Folder di uploads yang wajar berisi PHP (data plugin keamanan/backup/builder)
 ALLOW_UPLOADS='redux|aios|wp-staging|wpforms|elementor|woocommerce_uploads|wc-logs|wpcode|ithemes-security|wp-file-manager-pro|sucuri|pb_backupbuddy'
 PROTECT='(^|/)(wp-config\.php|index\.php|wp-load\.php|wp-settings\.php|wp-blog-header\.php|functions\.php|\.htaccess|\.user\.ini|php\.ini)$|/wp-admin/|/wp-includes/'
@@ -140,6 +146,7 @@ host_sendiri() {
 }
 
 for P in "${PATHS[@]}"; do
+  [ $DBONLY -eq 1 ] && break
   nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' \
     -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \) \
     -size -5M "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
@@ -194,7 +201,7 @@ for P in "${PATHS[@]}"; do
     grep -aiE '^\s*Sitemap:' "$f" | grep -aoiE 'https?://[^/[:space:]]+' | tr 'A-Z' 'a-z' | sed -E 's#^https?://(www\.)?##; s/:[0-9]+$//' | sort -u \
       | while IFS= read -r h; do host_sendiri "$h" "$own" "$f" || add SEDANG robots-sitemap-asing "$f" "$h"; done; done
 done
-echo "-- berkas diperiksa: $(wc -l < "$LIST") PHP, $(wc -l < "$TXT") txt"
+[ $DBONLY -eq 1 ] && echo "-- hanya database, berkas tidak dipindai" || echo "-- berkas diperiksa: $(wc -l < "$LIST") PHP, $(wc -l < "$TXT") txt"
 
 # ---------- 2. tanda tangan ----------
 # keluaran grep -Z: <berkas>\0<cuplikan>\n, aman untuk nama berkas yang mengandung ':'
@@ -231,6 +238,8 @@ while IFS= read -r -d '' f && IFS= read -r m; do
   [ -n "${LIHAT[$f]}" ] && continue
   [[ "$m" == base64_decode* && "$f" =~ $ALLOW_B64 ]] && continue
   [[ "$m" == create_function* || "$m" == preg_replace* ]] && [[ "${f,,}" =~ ${ALLOW_LIB,,} ]] && continue
+  # pintu belakang berkunci: parameter rahasia + eksekusi perintah atau baca password database
+  [[ "$m" =~ ^\$_[A-Z]+\[.k.\] ]] && grep -qaE "$SIG_AKSI" "$f" && { LIHAT["$f"]=1; add TINGGI pintu-belakang-berkunci "$f" "$m"; continue; }
   # kode teracak "goto": dikumpulkan, dilaporkan per folder
   [[ "$m" == goto* ]] && { LIHAT["$f"]=1; echo "$f" >> "$OUTDIR/kode-goto.lst"; continue; }
   LIHAT["$f"]=1; add SEDANG mencurigakan "$f" "$m"
@@ -252,14 +261,22 @@ rm -f "$CUR" "$TXT"
 # ---------- 3. database WordPress (hanya laporan) ----------
 MYSQL=$(command -v mariadb || command -v mysql)
 [ $DODB -eq 1 ] && [ -z "$MYSQL" ] && { echo "-- --db dilewati: klien mariadb/mysql tidak ditemukan"; DODB=0; }
+if [ $DODB -eq 1 ] && ! e=$("$MYSQL" -N -B -e 'select 1' 2>&1 >/dev/null); then
+  echo "!! CEK DATABASE GAGAL, tidak ada database yang diperiksa: $e"
+  add MANUAL db-gagal "-" "tidak bisa masuk database: $e"; DODB=0
+fi
 if [ $DODB -eq 1 ]; then
+  DBOK=$OUTDIR/db-diperiksa.lst; DBERR=$OUTDIR/db-gagal.lst; : > "$DBOK"; : > "$DBERR"
   for P in "${PATHS[@]}"; do
     find "$P" -mindepth 1 -maxdepth 4 -name wp-config.php -not -path '*/wp-content/*' 2>/dev/null | grep -vE "$PRUNE" | while read -r W; do
       DB=$(grep -oP "define\(\s*['\"]DB_NAME['\"]\s*,\s*['\"]\K[^'\"]+" "$W" | head -1)
       PF=$(grep -oP "\\\$table_prefix\s*=\s*['\"]\K[^'\"]+" "$W" | head -1)
       [ -z "$DB" ] || [ -z "$PF" ] && continue
-      q(){ timeout 60 "$MYSQL" -N -B "$DB" -e "$1" 2>/dev/null; }
-      j=$(q "select count(*) from \`${PF}posts\` where post_status='publish' and (post_title regexp '[[:<:]](casino|kasino|togel|gacor|maxwin|sbobet)[[:>:]]' or post_content regexp 'slot gacor|situs (judi|slot|togel)|maxwin|sbobet')")
+      # isi wp-config.php dikuasai pemilik akun, sedangkan query jalan sebagai root: tolak karakter di luar nama yang wajar
+      [[ "$DB" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && "$PF" =~ ^[A-Za-z0-9_-]+$ ]] || { printf '%s\t%s\n' "$W" "nama database/prefix tidak wajar" >> "$DBERR"; continue; }
+      q(){ timeout 60 "$MYSQL" -N -B --database="$DB" -e "$1" 2>>"$OUTDIR/.db.err" </dev/null; }
+      : > "$OUTDIR/.db.err"
+      j=$(q "select count(*) from \`${PF}posts\` where post_status='publish' and (post_title regexp '(^|[^a-z])(casino|kasino|togel|gacor|maxwin|sbobet)([^a-z]|\$)' or post_content regexp 'slot gacor|situs (judi|slot|togel)|maxwin|sbobet')")
       [ "${j:-0}" -gt 0 ] && add SEDANG db-pos-judol "$W" "$DB: $j pos"
       a=$(q "select group_concat(u.user_login,'(',date(u.user_registered),')') from \`${PF}users\` u join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' and m.meta_value like '%administrator%' where u.user_registered > now() - interval 30 day")
       [ -n "$a" ] && [ "$a" != NULL ] && add SEDANG db-admin-baru "$W" "$DB: $a"
@@ -269,10 +286,16 @@ if [ $DODB -eq 1 ]; then
       [ -n "$b" ] && [ "$b" != NULL ] && add SEDANG db-opsi-php "$W" "$DB: opsi berisi PHP base64: $b"
       p=$(q "select count(*) from \`${PF}posts\` where post_type<>'revision' and post_content regexp '<script[^>]*src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|eval\\\\(|String\\\\.fromCharCode\\\\(|atob\\\\('")
       [ "${p:-0}" -gt 0 ] && add SEDANG db-script-di-pos "$W" "$DB: $p pos"
+      w=$(q "select group_concat(ID) from \`${PF}posts\` where post_type='wpcode' and post_status='publish' and post_content regexp 'sc_attempt|wp_set_auth_cookie|wp_create_user|wp_insert_user|shell_exec|passthru|base64_decode'")
+      [ -n "$w" ] && [ "$w" != NULL ] && add SEDANG db-wpcode "$W" "$DB: snippet WPCode aktif mencurigakan, ID $w"
       ap=$(q "select count(*) from \`${PF}usermeta\` where meta_key='_application_passwords' and length(meta_value)>10")
       [ "${ap:-0}" -gt 0 ] && add INFO db-app-password "$W" "$DB: $ap user punya application password (cek pemiliknya)"
+      if [ -s "$OUTDIR/.db.err" ]; then printf '%s\t%s\n' "$W" "$(head -1 "$OUTDIR/.db.err" | cut -c1-200)" >> "$DBERR"; else echo "$W" >> "$DBOK"; fi
     done
   done
+  rm -f "$OUTDIR/.db.err"
+  echo "-- database diperiksa: $(wc -l < "$DBOK") situs, gagal: $(wc -l < "$DBERR")"
+  [ -s "$DBERR" ] && add INFO db-tidak-terbaca "-" "$(wc -l < "$DBERR") situs → $DBERR"
 fi
 
 # ---------- 4. karantina ----------
