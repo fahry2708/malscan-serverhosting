@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.3.0
+VERSION=1.4.0
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -99,8 +99,11 @@ PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/soft
 # ---------- tanda tangan ----------
 # TINGGI: hampir pasti webshell/backdoor (dari razia 2025–2026)
 SIG_TINGGI='\$Silence\[[0-9]\]|_WP_PWSA|GSOCKET_PORT=|GS_OWNER=|GS_HOST=[0-9]|planted shell|HERMES_WPR_OK|IST_TXT_URL|FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].*eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
+# Keluarga dari razia Desember 2026: webshell di folder inti WordPress, pintu masuk admin, alat phishing, pemuat tersamar
+SIG_TINGGI+='|Complete File Manager with All Features|define\(.SAVE_DIR., ?__DIR__\)|// Shell Nyx|WSOX Styled|str_rot13\(.(qrpbqr|onfr64_qrpbqr|riny|flfgrz|furyy_rkrp|fgernz_trg_pbagragf).\)|.PXO_69:|BOOTSTRAP_FAIL_wp_load|HelpSitePro|Hardened Client Script|TEKNOCORE_GUARDIAN|ZEDD CLEANER|ADMIN CONFIGURATION EDITOR \(AMAN\)|incmain_[A-Za-z0-9]{7}|// Tanda Build: [0-9A-F]{12}|\$factory ?= ?\[([0-9]{1,3}, ?){20}|\* Remote Post Creator|LOADER - ACCESS THIS VIA BROWSER|File Desk .{1,4} Konfigurasi|wp_set_auth_cookie\(\$g\[0\]->ID|if\(\$f\["l"\]==1\)|\$_SESSION\["(\\x[0-9a-f]{2}){16}|Plugin Name: (Kicau Mania|SEO Manage$|Master Guardian)|GUARDIAN_GITHUB_TOKEN|GWATCH_PLUGIN_FILE'
 # SEDANG: perlu dilihat manusia
 SIG_SEDANG='\$_(GET|POST|REQUEST|COOKIE)\[.k.\] ?[!=]==? ?(.[^=;)]{4,40}.\)|\$[A-Za-z_]+\))|array\( ?.(shell_exec|system|exec|passthru). ?, ?.(shell_exec|system|exec|passthru). ?,|array_column\(\$_FILES|function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
+SIG_SEDANG+='|<\?php goto [A-Za-z0-9_]{5,20};|PHP Encode v[0-9.]+ by zeura|CURLOPT_URL ?=> ?.https?://[^"'"'"' ]+\.html?.|=> ?.https?://[^"'"'"' ]+/[a-z0-9.-]+\.(com|net|org|id)-[a-z0-9-]+\.html'
 # Berkas sah yang memakai base64_decode($_GET/...) — hanya pola itu yang diabaikan, pola lain tetap dilaporkan
 ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-statistics|wp-super-cache|newsletter)/|/storage/framework/maintenance\.php$'
 # Pustaka lama yang wajar memakai create_function / preg_replace /e — hanya kedua pola itu yang diabaikan
@@ -153,9 +156,9 @@ host_sendiri() {
 for P in "${PATHS[@]}"; do
   [ $DBONLY -eq 1 ] && break
   nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' \
-    -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \) \
+    -o -name '*.pht' -o -name 'wp-*.gz' -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \) \
     -size -5M "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
-  awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|php[0-9]|phar|inc|ico|suspected)$/{print $2}' "$CUR" >> "$LIST"
+  awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|pht|php[0-9]|phar|inc|ico|suspected)$/{print $2}' "$CUR" >> "$LIST"
   awk -F'\t' '$1>0 && $1<524288 && $2 ~ /\.txt$/{print $2}' "$CUR" >> "$TXT"
 
   # PHP di uploads
@@ -167,6 +170,12 @@ for P in "${PATHS[@]}"; do
     | while IFS= read -r f; do add SEDANG plugin-nama-acak "$f" "nama folder plugin berupa hash, biasanya unggahan peretas"; done
   awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aE '/(assets|images?|img|css|js|fonts|media)/[0-9a-f]{10,16}(index)?\.php$' \
     | while IFS= read -r f; do add SEDANG php-nama-acak "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
+
+  # PHP di folder aset inti WordPress atau folder tersembunyi di dalamnya: aslinya tidak pernah ada PHP di situ
+  awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|pht)$/{print $2}' "$CUR" \
+    | grep -E '/wp-admin/(images|css|js)/|/wp-includes/(images|css|fonts|certificates)/|/wp-(admin|includes)/([^/]+/)*\.[^/]+/|/wp-includes/js/[^/]+/[0-9]{4,}/' \
+    | grep -vE '/wp-includes/(fonts/class-wp-font-[a-z-]+|css/dist/[a-z/.-]+)\.php$' \
+    | while IFS= read -r f; do add SEDANG php-di-folder-inti "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
 
   # mu-plugins dengan fungsi berbahaya
   awk -F'\t' '$1>0 && $2 ~ /\/wp-content\/mu-plugins\/[^\/]*\.php$/{print $2}' "$CUR" | grep -vE "/($ALLOW_MU)\.php$" | while IFS= read -r f; do
@@ -184,6 +193,15 @@ for P in "${PATHS[@]}"; do
   awk -F'\t' '$2 ~ /\/\.htaccess$/{print $2}' "$CUR" | tr '\n' '\0' \
     | xargs -0 -r grep -laiE '^\s*Add(Handler|Type)\s+\S*php\S*\s.*\.?\b(txt|jpe?g|gif|png|ico|css|xml|html?)\b' 2>/dev/null \
     | while IFS= read -r f; do add SEDANG htaccess-handler-php "$f" "$(grep -aiE -m1 '^\s*Add(Handler|Type)\s+\S*php' "$f")"; done
+
+  # .htaccess yang mengarahkan alamat halaman ke PHP tersembunyi (nama diawali titik) = halaman judol titipan
+  awk -F'\t' '$2 ~ /\/\.htaccess$/{print $2}' "$CUR" | tr '\n' '\0' \
+    | xargs -0 -r grep -laE '^\s*RewriteRule\s+\S+\s+/?([^ ]*/)?\.[A-Za-z0-9_-]+\.php\b' 2>/dev/null \
+    | while IFS= read -r f; do add MANUAL htaccess-php-tersembunyi "$f" "$(grep -aE -m1 '^\s*RewriteRule\s+\S+\s+/?([^ ]*/)?\.[A-Za-z0-9_-]+\.php\b' "$f")"; done
+
+  # arsip wp-*.gz yang isinya kode PHP (bukan pustaka WordPress seperti wp-tinymce.js.gz)
+  awk -F'\t' '$1>0 && $2 ~ /\/wp-[^\/]*\.gz$/{print $2}' "$CUR" | while IFS= read -r f; do
+    zcat -- "$f" 2>/dev/null | head -c 200 | grep -qa '^<?php' && add TINGGI php-dalam-gz "$f" "kode PHP disimpan sebagai arsip"; done
 
   # auto_prepend/append: satu temuan per berkas tujuan
   awk -F'\t' '$2 ~ /\/(\.htaccess|\.user\.ini|php\.ini)$/{print $2}' "$CUR" | tr '\n' '\0' \
@@ -262,6 +280,20 @@ while IFS= read -r -d '' f && IFS= read -r m; do
   LIHAT["$f"]=1; grep -qaE '<\?(php|=)' "$f" && add SEDANG webshell-dalam-txt "$f" "$m"
 done < <(cocok "$SIG_TINGGI" "$TXT")
 rm -f "$CUR" "$TXT"
+
+# ---------- akses cPanel yang tertinggal (hanya laporan) ----------
+# password baru tidak mematikan token API dan akun FTP tambahan, jadi keduanya dilaporkan terpisah
+if [ $CPANEL -eq 1 ] && [ ${#USERS[@]} -gt 0 ] && [ $DBONLY -eq 0 ]; then
+  BOT=$(grep -aE '/cpsess[0-9]+//execute/Fileman/(save_file_content|upload_files)[^"]*" 200 ' /usr/local/cpanel/logs/access_log 2>/dev/null | awk '{print $3}' | sort | uniq -c)
+  for u in "${USERS[@]}"; do
+    x=$(grep -aoE '^defaultftp[0-9]+@[^:]+' "/etc/proftpd/$u" 2>/dev/null | tr '\n' ' ')
+    [ -n "$x" ] && add SEDANG ftp-nama-otomatis "$u" "akun FTP $x— pastikan pemilik yang membuat"
+    t=/var/cpanel/authn/api_tokens_v2/cpanel/$u.json
+    [ -s "$t" ] && x=$(grep -aoE '"name" ?: ?"[^"]+"' "$t" | sed -E 's/.*: ?"([^"]*)"/\1/' | tr '\n' ' ') && [ -n "$x" ] && add INFO token-api-cpanel "$u" "token: $x— pastikan milik pemilik akun"
+    n=$(awk -v u="$u" '$2==u{print $1}' <<< "$BOT")
+    [ -n "$n" ] && add MANUAL cpanel-ditulis-bot "$u" "$n berkas ditulis lewat cPanel dengan pola bot, password cPanel kemungkinan bocor"
+  done
+fi
 
 # ---------- 3. database WordPress (hanya laporan) ----------
 MYSQL=$(command -v mariadb || command -v mysql)

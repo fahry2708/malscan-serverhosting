@@ -23,6 +23,8 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 - Pindai berkas PHP (`.php`, `.phtml`, `.phar`, `.inc`, `.ico`, `.suspected`, …) dengan tanda tangan webshell/backdoor yang dikenal (FilesMan, b374k, IndoXploit, ALFA, WSO, `eval(base64_decode(...))`, `eval($_POST...)`, dll).
 - Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `.htaccess` yang menjalankan `.txt`/`.jpg` sebagai PHP, webshell yang disimpan sebagai `.txt`, `auto_prepend_file` mencurigakan (termasuk yang tujuannya hilang atau kosong), dan `robots.txt` dengan sitemap domain asing.
 - Deteksi backdoor di `wp-content/mu-plugins` (kode di sini selalu jalan), folder plugin bernama hash, dan PHP bernama acak di folder aset/gambar.
+- Deteksi halaman judol titipan (`.htaccess` yang mengarah ke PHP tersembunyi), kode PHP yang disimpan sebagai `wp-*.gz`, alat phishing, dan webshell yang disamarkan sebagai berkas inti WordPress.
+- Cek akses cPanel yang tertinggal (khusus `-u`/`-a`): akun FTP `defaultftp…`, token API, dan berkas yang ditulis bot lewat cPanel. **Hanya laporan.**
 - Kurangi salah deteksi: log CodeIgniter, aturan plugin keamanan, dan `eval(...)` yang cuma disebut di komentar tidak lagi ditandai TINGGI.
 - `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, opsi berisi PHP base64, script sisipan di artikel dan setelan, snippet WPCode mencurigakan, application password). **Hanya laporan.** Jumlah situs yang berhasil dan gagal dicek selalu ditampilkan.
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
@@ -142,7 +144,7 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 2. Baca `ringkasan.txt`, cek temuan TINGGI/SEDANG satu per satu.
 3. Kalau temuan TINGGI memang benar, jalankan lagi dengan `--karantina`.
 4. Bersihkan manual berkas yang ditandai **MANUAL** (ganti core WordPress, edit `wp-config.php`/`functions.php`).
-5. Ganti password akun/WordPress/database, update plugin & tema, hapus admin asing.
+5. Ganti password akun/WordPress/database, update plugin & tema, hapus admin asing. Cabut juga token API dan akun FTP yang tidak dikenal, karena keduanya tetap aktif walau password sudah diganti.
 6. Pasang cron harian dengan `--since` supaya infeksi ulang cepat ketahuan.
 
 ## Contoh cron
