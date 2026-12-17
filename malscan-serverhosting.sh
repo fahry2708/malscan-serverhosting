@@ -12,6 +12,7 @@
 #   --db-saja            hanya cek database, berkas tidak dipindai (cepat)
 #   --karantina          pindahkan temuan TINGGI ke karantina (kecuali berkas terlindung)
 #   --mail <alamat>      kirim ringkasan via email (butuh perintah `mail`)
+#   --tanpa-mail         jangan kirim email walau alamat default diatur di /etc/malscan-serverhosting.conf
 #   --dir <direktori>    direktori kerja laporan & karantina (default: $MALSCAN_DIR atau /root/malscan-serverhosting)
 #   --pulihkan <manifest.tsv>   kembalikan semua berkas dari satu karantina
 #   -h, --help | -V, --version
@@ -21,13 +22,16 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.2.2
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
+VERSION=1.2.3
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
 
 BASE=${MALSCAN_DIR:-/root/malscan-serverhosting}
 USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; DBONLY=0; KARANTINA=0; MAILTO=""; RESTORE=""
+# alamat default: satu baris MAILTO=nama@contoh.com (dibaca sebagai teks, tidak dieksekusi)
+CONF=/etc/malscan-serverhosting.conf
+[ -f "$CONF" ] && MAILTO=$(sed -nE 's/^MAILTO=["'"'"']?([A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+)["'"'"']?[[:space:]]*$/\1/p' "$CONF" | head -1)
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,6 +43,7 @@ while [ $# -gt 0 ]; do
     --db-saja) DODB=1; DBONLY=1; shift;;
     --karantina) KARANTINA=1; shift;;
     --mail) need "$1" "$2"; MAILTO="$2"; shift 2;;
+    --tanpa-mail) MAILTO=""; shift;;
     --dir) need "$1" "$2"; BASE="$2"; shift 2;;
     --pulihkan) need "$1" "$2"; RESTORE="$2"; shift 2;;
     -h|--help) usage; exit 0;;
@@ -345,5 +350,5 @@ SUM=$OUTDIR/ringkasan.txt
   [ $KARANTINA -eq 1 ] && echo "karantina: $QDIR  (pulihkan: $0 --pulihkan $QDIR/manifest.tsv)"
 } > "$SUM"
 cat "$SUM"
-[ -n "$MAILTO" ] && mail -s "[malscan-serverhosting] $(hostname -s) $TS — $(sed -n 2p "$SUM")" "$MAILTO" < "$SUM"
+[ -n "$MAILTO" ] && LC_ALL=C.UTF-8 mail -s "[malscan-serverhosting] $(hostname -s) $TS — $(sed -n 2p "$SUM")" "$MAILTO" < "$SUM"
 exit 0

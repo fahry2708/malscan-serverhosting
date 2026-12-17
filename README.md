@@ -72,8 +72,11 @@ malscan-serverhosting -a --mail admin@example.com
 | `--db-saja` | hanya cek database, berkas tidak dipindai (cepat) |
 | `--karantina` | pindahkan temuan TINGGI ke karantina |
 | `--mail <alamat>` | kirim ringkasan via email |
+| `--tanpa-mail` | jangan kirim email walau alamat default diatur |
 | `--dir <dir>` | direktori kerja (default `$MALSCAN_DIR` atau `/root/malscan-serverhosting`) |
 | `--pulihkan <manifest.tsv>` | kembalikan berkas dari karantina |
+
+Supaya setiap scan otomatis mengirim ringkasan, isi `/etc/malscan-serverhosting.conf` dengan satu baris `MAILTO=nama@contoh.com`.
 
 ## Struktur hasil
 
