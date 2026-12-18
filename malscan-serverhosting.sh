@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.5.1
+VERSION=1.5.2
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -134,7 +134,17 @@ SIG_AKSI='(shell_exec|system|passthru|popen|proc_open)\(|.(shell_exec|passthru).
 ALLOW_UPLOADS='redux|aios|wp-staging|wpforms|elementor|woocommerce_uploads|wc-logs|wpcode|ithemes-security|wp-file-manager-pro|sucuri|pb_backupbuddy'
 PROTECT='(^|/)(wp-config\.php|index\.php|wp-load\.php|wp-settings\.php|wp-blog-header\.php|functions\.php|\.htaccess|\.user\.ini|php\.ini)$|/wp-admin/|/wp-includes/'
 
-add() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(printf '%s' "$4" | tr '\t\n' '  ' | cut -c1-160)" >> "$REP"; }
+# Aplikasi berbayar yang memang disandikan atau dikunci lisensi: diturunkan ke SEDANG (tetap dilaporkan, tidak dikarantina)
+SIG_KOMERSIAL='Sendy\.co \| Copyright .{0,4}[0-9]{4} - All rights reserved\. Checksum: [0-9a-f]{32}|\$SISTEMIT_COM_ENC = "|pack\(.H\*., .736861706776626120746e6568716e6775727a725f'
+add() {
+  local l=$1 k=$2
+  if [[ $l == TINGGI && -f "$3" ]]; then
+    # log CodeIgniter (logs/log-YYYY-MM-DD.php) berisi teks serangan yang tercatat, tapi tidak bisa dijalankan
+    if [[ "$3" =~ /logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$ ]] && head -c 120 "$3" | grep -q "defined('BASEPATH')"; then l=SEDANG; k=log-berisi-serangan
+    elif head -c 300 "$3" | grep -qaE "$SIG_KOMERSIAL"; then l=SEDANG; k=enkripsi-komersial
+    elif [[ "$3" == */public/index.php ]] && grep -qaE 'eval\(str_rot13\(gzinflate\(str_rot13\(base64_decode' "$3" && grep -qa 'LARAVEL_START' "$3" && [ "$(stat -c %s "$3")" -lt 40000 ]; then l=SEDANG; k=index-laravel-tersandi; fi
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$l" "$k" "$3" "$(printf '%s' "$4" | tr '\t\n' '  ' | cut -c1-160)" >> "$REP"; }
 
 # ---------- 1. telusuri berkas (sekali jalan per target) ----------
 LIST=$OUTDIR/berkas-php.lst; TXT=$OUTDIR/.txt.lst; CUR=$OUTDIR/.kini.lst; : > "$LIST"; : > "$TXT"
