@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.5.0
+VERSION=1.5.1
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -125,7 +125,8 @@ SIG_RW_TEBUS='[Rr]ansom|RANSOM|[Bb]itcoin|BITCOIN|\bBTC\b|[Tt]ebusan|(been|were)
 # Plugin backup/keamanan yang sah memakai enkripsi + menjelajah folder — tidak dicek ransomware
 ALLOW_RW='/wp-content/plugins/(updraftplus|duplicator[^/]*|backwpup|backuply[^/]*|all-in-one-wp-migration[^/]*|wp-staging[^/]*|jetpack|woocommerce[^/]*|wordfence|sucuri-scanner|ithemes-security[^/]*|better-wp-security|wp-file-manager[^/]*|blogvault[^/]*|malcare[^/]*|wpvivid[^/]*|backup-backup|solid-security[^/]*|really-simple-ssl[^/]*)/|/vendor/|/apps/(encryption|files_encryption)/'
 # Ekstensi berkas hasil enkripsi ransomware dan nama catatan tebusan
-RW_EXT='locked|encrypted|crypted|crypt|crypz|cerber|wncry|wncryt|payransom|ransom|enc|ecc|ezz|zzz|pays|lockbit|indosec'
+# .lock dan .enc sengaja tidak dimasukkan: terlalu banyak dipakai berkas sah (composer.lock, yarn.lock, backup terenkripsi)
+RW_EXT='locked|encrypted|crypted|crypt|crypz|cerber|wncry|wncryt|payransom|ransom|ecc|ezz|zzz|pays|lockbit|indosec'
 RW_NOTE='/[^/]*(decrypt|ransom|recover[_-]?(your[_-]?)?files|restore[_-]?(my[_-]?)?files|how[_-]?to[_-]?(decrypt|recover|restore)|read[_-]?me[_-]?(now|first|to[_-]?(decrypt|restore|unlock))[^/]*|(^|/)_readme|!+read|tebusan)[^/]*\.(txt|html?|hta)$'
 # Parameter rahasia ?k=... yang digabung dengan salah satu ini = pintu belakang
 SIG_AKSI='(shell_exec|system|passthru|popen|proc_open)\(|.(shell_exec|passthru).,|DB_PASSWORD'
