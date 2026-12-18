@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.4.1
+VERSION=1.5.0
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -101,8 +101,11 @@ PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/soft
 SIG_TINGGI='\$Silence\[[0-9]\]|_WP_PWSA|GSOCKET_PORT=|GS_OWNER=|GS_HOST=[0-9]|planted shell|HERMES_WPR_OK|IST_TXT_URL|FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].*eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
 # Keluarga dari razia Desember 2026: webshell di folder inti WordPress, pintu masuk admin, alat phishing, pemuat tersamar
 SIG_TINGGI+='|Complete File Manager with All Features|define\(.SAVE_DIR., ?__DIR__\)|// Shell Nyx|WSOX Styled|str_rot13\(.(qrpbqr|onfr64_qrpbqr|riny|flfgrz|furyy_rkrp|fgernz_trg_pbagragf).\)|.PXO_69:|BOOTSTRAP_FAIL_wp_load|HelpSitePro|Hardened Client Script|TEKNOCORE_GUARDIAN|ZEDD CLEANER|ADMIN CONFIGURATION EDITOR \(AMAN\)|incmain_[A-Za-z0-9]{7}|// Tanda Build: [0-9A-F]{12}|\$factory ?= ?\[([0-9]{1,3}, ?){20}|\* Remote Post Creator|LOADER - ACCESS THIS VIA BROWSER|File Desk .{1,4} Konfigurasi|wp_set_auth_cookie\(\$g\[0\]->ID|if\(\$f\["l"\]==1\)|\$_SESSION\["(\\x[0-9a-f]{2}){16}|Plugin Name: (Kicau Mania|SEO Manage$|Master Guardian)|GUARDIAN_GITHUB_TOKEN|GWATCH_PLUGIN_FILE'
+# Ransomware PHP: teks tebusan atau nama alat yang jelas
+SIG_TINGGI+='|[Rr]ansomware [Bb]y [A-Za-z0-9]|RANSOMWARE BY [A-Z0-9]'
 # SEDANG: perlu dilihat manusia
 SIG_SEDANG='\$_(GET|POST|REQUEST|COOKIE)\[.k.\] ?[!=]==? ?(.[^=;)]{4,40}.\)|\$[A-Za-z_]+\))|array\( ?.(shell_exec|system|exec|passthru). ?, ?.(shell_exec|system|exec|passthru). ?,|array_column\(\$_FILES|function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
+SIG_SEDANG+='|openssl_encrypt\(|mcrypt_encrypt\(|[Yy]our (personal )?files (have been|are|were) (encrypted|locked)|YOUR (PERSONAL )?FILES (HAVE BEEN|ARE|WERE) (ENCRYPTED|LOCKED)|[Ff]ile anda telah (di)?enkripsi'
 SIG_SEDANG+='|<\?php goto [A-Za-z0-9_]{5,20};|PHP Encode v[0-9.]+ by zeura|CURLOPT_URL ?=> ?.https?://[^"'"'"' ]+\.html?.|=> ?.https?://[^"'"'"' ]+/[a-z0-9.-]+\.(com|net|org|id)-[a-z0-9-]+\.html'
 # Berkas sah yang memakai base64_decode($_GET/...) — hanya pola itu yang diabaikan, pola lain tetap dilaporkan
 ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-statistics|wp-super-cache|newsletter)/|/storage/framework/maintenance\.php$'
@@ -115,6 +118,15 @@ LOG_CI='/logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$'
 # Isi mu-plugins yang tidak wajar (kode di sini selalu jalan dan tidak terlihat di daftar plugin biasa)
 SIG_MU='shell_exec|passthru|proc_open|wp_create_user|wp_insert_user|wp_set_auth_cookie|raw\.githubusercontent\.com|base64_decode\(|file_put_contents\(|eval\('
 ALLOW_MU='endurance-page-cache|sso(-loader)?|elementor-safe-mode|wp-stack-cache|health-check-troubleshooting-mode|burst_rest_api_optimizer|pgopt-[a-z-]+|really-simple-ssl[a-z-]*'
+# Ransomware PHP: enkripsi + menjelajah folder + menghapus/mengganti nama + kata tebusan, semuanya dalam satu berkas
+SIG_RW_JELAJAH='RecursiveDirectoryIterator|RecursiveIteratorIterator|scandir\(|glob\(|opendir\('
+SIG_RW_UBAH='unlink\(|rename\(|file_put_contents\('
+SIG_RW_TEBUS='[Rr]ansom|RANSOM|[Bb]itcoin|BITCOIN|\bBTC\b|[Tt]ebusan|(been|were) encrypted|(BEEN|WERE) ENCRYPTED|telah dienkripsi|\.(locked|encrypted|crypted)["'"'"']'
+# Plugin backup/keamanan yang sah memakai enkripsi + menjelajah folder — tidak dicek ransomware
+ALLOW_RW='/wp-content/plugins/(updraftplus|duplicator[^/]*|backwpup|backuply[^/]*|all-in-one-wp-migration[^/]*|wp-staging[^/]*|jetpack|woocommerce[^/]*|wordfence|sucuri-scanner|ithemes-security[^/]*|better-wp-security|wp-file-manager[^/]*|blogvault[^/]*|malcare[^/]*|wpvivid[^/]*|backup-backup|solid-security[^/]*|really-simple-ssl[^/]*)/|/vendor/|/apps/(encryption|files_encryption)/'
+# Ekstensi berkas hasil enkripsi ransomware dan nama catatan tebusan
+RW_EXT='locked|encrypted|crypted|crypt|crypz|cerber|wncry|wncryt|payransom|ransom|enc|ecc|ezz|zzz|pays|lockbit|indosec'
+RW_NOTE='/[^/]*(decrypt|ransom|recover[_-]?(your[_-]?)?files|restore[_-]?(my[_-]?)?files|how[_-]?to[_-]?(decrypt|recover|restore)|read[_-]?me[_-]?(now|first|to[_-]?(decrypt|restore|unlock))[^/]*|(^|/)_readme|!+read|tebusan)[^/]*\.(txt|html?|hta)$'
 # Parameter rahasia ?k=... yang digabung dengan salah satu ini = pintu belakang
 SIG_AKSI='(shell_exec|system|passthru|popen|proc_open)\(|.(shell_exec|passthru).,|DB_PASSWORD'
 # Folder di uploads yang wajar berisi PHP (data plugin keamanan/backup/builder)
@@ -156,10 +168,19 @@ host_sendiri() {
 for P in "${PATHS[@]}"; do
   [ $DBONLY -eq 1 ] && break
   nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' \
-    -o -name '*.pht' -o -name 'wp-*.gz' -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \) \
-    -size -5M "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
+    -o -name '*.pht' -o -name 'wp-*.gz' -o -name '*.suspected' -o -name '*.txt' -o -name .htaccess -o -name .user.ini -o -name php.ini \
+    -o -iregex ".*\.\($(printf '%s' "$RW_EXT" | sed 's/|/\\|/g')\)" -o -iname '*decrypt*' -o -iname '*ransom*' -o -iname '*recover*' -o -iname '*restore*' -o -iname '*readme*' -o -iname '*how*to*' -o -iname '!*' -o -iname '*tebusan*' \) \
+    -size -2G "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
   awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|pht|php[0-9]|phar|inc|ico|suspected)$/{print $2}' "$CUR" >> "$LIST"
   awk -F'\t' '$1>0 && $1<524288 && $2 ~ /\.txt$/{print $2}' "$CUR" >> "$TXT"
+
+  # ransomware: berkas yang sudah terenkripsi (dihitung per ekstensi) dan catatan tebusan
+  awk -F'\t' '{print $2}' "$CUR" | grep -aiE "\.($RW_EXT)$" | grep -viE '(/vendor/|/node_modules/|/\.git/|composer\.lock$|package-lock|yarn\.lock|\.(js|css|php)\.(enc|lock)$)' \
+    | awk '{n=split($0,a,"."); e=tolower(a[n]); c[e]++; if(!(e in x)) x[e]=$0} END{for(e in c) print c[e]"\t."e"\t"x[e]}' | while IFS=$'\t' read -r n e x; do
+      if [ "$n" -ge 20 ]; then add MANUAL ransomware-berkas-terenkripsi "$P" "$n berkas $e, contoh: $x"
+      else add SEDANG berkas-ekstensi-enkripsi "$P" "$n berkas $e, contoh: $x"; fi; done
+  awk -F'\t' '$1>0 && $1<262144{print $2}' "$CUR" | grep -aiE "$RW_NOTE" | while IFS= read -r f; do
+    grep -qaiE '(files|data|berkas|file anda).{0,60}(encrypt|enkripsi|locked|dikunci)' "$f" && grep -qaiE 'bitcoin|\bbtc\b|monero|\bxmr\b|ransom|tebus|decryptor|telegram|tox ?(chat|id)|\.onion' "$f" && add MANUAL catatan-tebusan "$f" "$(head -c 120 "$f" | tr -s '\n\t\r ' ' ')"; done
 
   # PHP di uploads
   awk -F'\t' '$2 ~ /\/wp-content\/uploads\/.*\.(php|phtml|phar)$/{print $2}' "$CUR" | grep -vE "/uploads/($ALLOW_UPLOADS)/|/index\.php$" \
@@ -261,6 +282,14 @@ while IFS= read -r -d '' f && IFS= read -r m; do
   [ -n "${LIHAT[$f]}" ] && continue
   [[ "$m" == base64_decode* && "$f" =~ $ALLOW_B64 ]] && continue
   [[ "$m" == create_function* || "$m" == preg_replace* ]] && [[ "${f,,}" =~ ${ALLOW_LIB,,} ]] && continue
+  # ransomware PHP: semua ciri harus ada; kalau tidak, enkripsi biasa (bukan temuan)
+  if [[ "$m" == openssl_encrypt* || "$m" == mcrypt_encrypt* ]]; then
+    LIHAT["$f"]=1
+    [[ "$f" =~ $ALLOW_RW ]] && continue
+    grep -qaE "$SIG_RW_JELAJAH" "$f" && grep -qaE "$SIG_RW_UBAH" "$f" && grep -qaE "$SIG_RW_TEBUS" "$f" \
+      && add TINGGI ransomware-php "$f" "enkripsi + jelajah folder + hapus/ganti nama + $(grep -aoE -m1 "$SIG_RW_TEBUS" "$f" | head -1)"
+    continue
+  fi
   # pintu belakang berkunci: parameter rahasia + eksekusi perintah atau baca password database
   [[ "$m" =~ ^\$_[A-Z]+\[.k.\] && "$m" != *'$this->'* ]] && grep -qaE "$SIG_AKSI" "$f" && { LIHAT["$f"]=1; add TINGGI pintu-belakang-berkunci "$f" "$m"; continue; }
   # kode teracak "goto": dikumpulkan, dilaporkan per folder

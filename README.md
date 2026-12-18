@@ -25,6 +25,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 - Deteksi backdoor di `wp-content/mu-plugins` (kode di sini selalu jalan), folder plugin bernama hash, dan PHP bernama acak di folder aset/gambar.
 - Deteksi halaman judol titipan (`.htaccess` yang mengarah ke PHP tersembunyi), kode PHP yang disimpan sebagai `wp-*.gz`, alat phishing, dan webshell yang disamarkan sebagai berkas inti WordPress.
 - Cek akses cPanel yang tertinggal (khusus `-u`/`-a`): akun FTP `defaultftp…`, token API, dan berkas yang ditulis bot lewat cPanel. **Hanya laporan.**
+- **Ransomware**: skrip PHP yang mengenkripsi berkas (enkripsi + menjelajah folder + menghapus/mengganti nama + teks tebusan), berkas yang sudah terenkripsi (`.locked`, `.encrypted`, `.crypt`, dan sejenisnya; 20 berkas atau lebih ditandai `MANUAL`), dan catatan tebusan (`HOW_TO_DECRYPT.txt`, `_readme.txt`, …).
 - Kurangi salah deteksi: log CodeIgniter, aturan plugin keamanan, dan `eval(...)` yang cuma disebut di komentar tidak lagi ditandai TINGGI.
 - `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, opsi berisi PHP base64, script sisipan di artikel dan setelan, snippet WPCode mencurigakan, application password). **Hanya laporan.** Jumlah situs yang berhasil dan gagal dicek selalu ditampilkan.
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
@@ -165,6 +166,7 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 ## Peringatan
 
 - `--since` tidak akan menemukan infeksi yang lebih lama dari tanggalnya. Jalankan **scan penuh** minimal sekali sebelum mengandalkan cron harian.
+- Ransomware yang memakai ekstensi acak (misalnya `.a8f3k`) tidak dikenali dari nama berkasnya; yang tetap terdeteksi adalah skripnya dan catatan tebusannya. Backup di luar server tetap pertahanan utama.
 - PHP yang disisipkan di dalam gambar (`.jpg`, `.png`, dll) tidak dipindai isinya; yang dideteksi adalah `.htaccess` yang membuatnya bisa dijalankan.
 - Tanda tangan berbasis pola bisa menghasilkan **false positive** (terutama tingkat SEDANG). Selalu periksa laporan sebelum menghapus apa pun.
 - Karantina **memindahkan** berkas. Simpan manifest untuk pemulihan.
