@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.4.0
+VERSION=1.4.1
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -262,7 +262,7 @@ while IFS= read -r -d '' f && IFS= read -r m; do
   [[ "$m" == base64_decode* && "$f" =~ $ALLOW_B64 ]] && continue
   [[ "$m" == create_function* || "$m" == preg_replace* ]] && [[ "${f,,}" =~ ${ALLOW_LIB,,} ]] && continue
   # pintu belakang berkunci: parameter rahasia + eksekusi perintah atau baca password database
-  [[ "$m" =~ ^\$_[A-Z]+\[.k.\] ]] && grep -qaE "$SIG_AKSI" "$f" && { LIHAT["$f"]=1; add TINGGI pintu-belakang-berkunci "$f" "$m"; continue; }
+  [[ "$m" =~ ^\$_[A-Z]+\[.k.\] && "$m" != *'$this->'* ]] && grep -qaE "$SIG_AKSI" "$f" && { LIHAT["$f"]=1; add TINGGI pintu-belakang-berkunci "$f" "$m"; continue; }
   # kode teracak "goto": dikumpulkan, dilaporkan per folder
   [[ "$m" == goto* ]] && { LIHAT["$f"]=1; echo "$f" >> "$OUTDIR/kode-goto.lst"; continue; }
   LIHAT["$f"]=1; add SEDANG mencurigakan "$f" "$m"
