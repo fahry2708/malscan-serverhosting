@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.5.2
+VERSION=1.6.0
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -101,6 +101,11 @@ PRUNE='(^/home[^/]*/[^/]+/(mail|ssl|logs)/|/\.trash/|/\.cagefs/|/\.cpanel/|/soft
 SIG_TINGGI='\$Silence\[[0-9]\]|_WP_PWSA|GSOCKET_PORT=|GS_OWNER=|GS_HOST=[0-9]|planted shell|HERMES_WPR_OK|IST_TXT_URL|FilesM[Aa]n([^A-Za-z]|$)|\$_1337 ?= ?array_merge\(\$_(POST|GET)|b374k|IndoXploit|alfa(shell|_team|-team|_data)|ALFA_DATA|Mini Shell|\bWSO [0-9]|Starship Control System|wp2shell|Shell Cloak|WLCMS-OWN|csc_recovery_package|EASYPOST_ENDPOINT_CONFIG|WPSE_REDIRECTOR|Feed cache warm helper|MPG-AGED-PREPEND|mpg_should_show_seo_content|eval\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|hex2bin)\s*\(|eval\(\s*\$_(POST|GET|REQUEST|COOKIE|SERVER)|assert\(\s*\$_(POST|GET|REQUEST|COOKIE)|@?\$_(POST|GET|REQUEST|COOKIE)\[[^]]{1,40}\]\s*\(\s*\$_|pack\("H\*", ?\$_REQUEST|extract\(\$_GET\);\$d=false|error_reporting\(0\); +\$[a-z]+ = "[a-z]+"; if \(isset\(\$_POST\[|\$_COOKIE\[[^]]{1,40}\]\)\s*\)\s*\{\s*\$[a-z_]+\s*=\s*base64_decode|(shell_exec|system|passthru|popen|proc_open)\(\s*\$_(POST|GET|REQUEST|COOKIE)|zerodayforums|ph03n1x69|Strip, trim, kses, special wp_nonces for string saves|strrev\(.46esab.\)|PHP代码安全加载器|eval\(\s*.\?>.\s*\.\s*\$decrypted|MU Guardian Plugin|mu_protector_restore_file|Site Compatibility: Input does not meet|\$_GET\[.compat.\] !== .verify.|get_option\(.wpseo_he. ?\. ?.lper|\$msg = .Exists: . \. \$name|isset\(\$_GET\[.to.\]\).{0,120}isset\(\$_GET\[.bcc.\]\)|\\x67\\x7[Aa]\\x69\\x6[Ee]\\x66\\x6[Cc].*eval\(|copy\(\$_FILES\[.file.\]\[.tmp_name.\], ?\$path\../.\.\$_FILES|=> ?.64. ?\. ?.6973706c61795f6572726'
 # Keluarga dari razia Desember 2026: webshell di folder inti WordPress, pintu masuk admin, alat phishing, pemuat tersamar
 SIG_TINGGI+='|Complete File Manager with All Features|define\(.SAVE_DIR., ?__DIR__\)|// Shell Nyx|WSOX Styled|str_rot13\(.(qrpbqr|onfr64_qrpbqr|riny|flfgrz|furyy_rkrp|fgernz_trg_pbagragf).\)|.PXO_69:|BOOTSTRAP_FAIL_wp_load|HelpSitePro|Hardened Client Script|TEKNOCORE_GUARDIAN|ZEDD CLEANER|ADMIN CONFIGURATION EDITOR \(AMAN\)|incmain_[A-Za-z0-9]{7}|// Tanda Build: [0-9A-F]{12}|\$factory ?= ?\[([0-9]{1,3}, ?){20}|\* Remote Post Creator|LOADER - ACCESS THIS VIA BROWSER|File Desk .{1,4} Konfigurasi|wp_set_auth_cookie\(\$g\[0\]->ID|if\(\$f\["l"\]==1\)|\$_SESSION\["(\\x[0-9a-f]{2}){16}|Plugin Name: (Kicau Mania|SEO Manage$|Master Guardian)|GUARDIAN_GITHUB_TOKEN|GWATCH_PLUGIN_FILE'
+# Plugin palsu yang menyamarkan kode (nama hook dan ABSPATH dipecah jadi potongan string), dan kode yang menyembunyikan akun peretas
+# dari daftar user, REST API, sitemap, dan halaman author (ditemukan disisipkan ke akismet.php)
+SIG_TINGGI+='|add_(action|filter)\(\s*"[^"]{1,3}"\s*\.\s*"[^"]{1,3}"\s*\.\s*"|defined\(\s*["'"'"']ABSP["'"'"']\s*\.\s*["'"'"']ATH["'"'"']|#user-[0-9]+ ?\{ ?display: ?none|wp_extra_bot_heartbeat|#\^/wp/v2/users/[0-9]+|query_where \.= \$wpdb->prepare\( ?. AND ID <> %d'
+# Backdoor WPSM Bridge (plugin antyspam-wp*): kode dipecah ke parts/part-NNN.txt lalu dijalankan lewat eval, memasang diri ulang dari opsi database
+SIG_TINGGI+='|WPSM_Bridge_Plugin|wpsm_service_(connection|audit|guard)|WPSM_GUARD_OFF|wpsm-guard-off\.flag'
 # Ransomware PHP: teks tebusan atau nama alat yang jelas
 SIG_TINGGI+='|[Rr]ansomware [Bb]y [A-Za-z0-9]|RANSOMWARE BY [A-Z0-9]'
 # SEDANG: perlu dilihat manusia
@@ -197,9 +202,13 @@ for P in "${PATHS[@]}"; do
   awk -F'\t' '$2 ~ /\/wp-content\/uploads\/.*\.(php|phtml|phar)$/{print $2}' "$CUR" | grep -vE "/uploads/($ALLOW_UPLOADS)/|/index\.php$" \
     | while IFS= read -r f; do add SEDANG php-di-uploads "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
 
-  # plugin bernama hash dan PHP bernama acak di folder aset (pola unggahan massal)
-  awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aoE '^.*/wp-content/plugins/[0-9a-f]{32}/' | sort -u \
+  # plugin bernama hash (bisa dengan awalan pendek, misalnya bd-22a208fa4899) dan PHP bernama acak di folder aset (pola unggahan massal)
+  awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aoE '^.*/wp-content/plugins/([a-z]{1,4}-)?[0-9a-f]{12,40}/' | sort -u \
     | while IFS= read -r f; do add SEDANG plugin-nama-acak "$f" "nama folder plugin berupa hash, biasanya unggahan peretas"; done
+  # plugin yang kodenya dipecah ke banyak potongan teks (pola WPSM Bridge), dan pemuat ulangnya
+  awk -F'\t' '{print $2}' "$CUR" | grep -aoE '^.*/wp-content/plugins/[^/]+/parts/part-[0-9]{3}\.txt$' | sed 's#/parts/part-[0-9]*\.txt$#/#' | sort | uniq -c \
+    | while read -r n f; do [ "$n" -ge 3 ] && add MANUAL plugin-kode-terpecah "$f" "$n potongan kode di parts/ (pola backdoor WPSM Bridge); hapus foldernya dan opsi wpsm_service_* di database"; done
+  awk -F'\t' '$2 ~ /\/wpmaintenance-cache\.php$/{print $2}' "$CUR" | while IFS= read -r f; do add MANUAL pemuat-wpsm "$f" "nama pemuat ulang backdoor WPSM Bridge, periksa isinya"; done
   awk -F'\t' '$1>0 && $2 ~ /\.php$/{print $2}' "$CUR" | grep -aE '/(assets|images?|img|css|js|fonts|media)/[0-9a-f]{10,16}(index)?\.php$' \
     | while IFS= read -r f; do add SEDANG php-nama-acak "$f" "$(stat -c '%s byte %y' "$f" | cut -c1-40)"; done
 
@@ -359,7 +368,7 @@ if [ $DODB -eq 1 ]; then
       [ "${j:-0}" -gt 0 ] && add SEDANG db-pos-judol "$W" "$DB: $j pos"
       a=$(q "select group_concat(u.user_login,'(',date(u.user_registered),')') from \`${PF}users\` u join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' and m.meta_value like '%administrator%' where u.user_registered > now() - interval 30 day")
       [ -n "$a" ] && [ "$a" != NULL ] && add SEDANG db-admin-baru "$W" "$DB: $a"
-      o=$(q "select group_concat(option_name) from \`${PF}options\` where option_name not like '%transient%' and option_value regexp 'eval\\\\(|base64_decode\\\\(|<script[^>]+src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|String\\\\.fromCharCode\\\\(|kinroyal'")
+      o=$(q "select group_concat(option_name) from \`${PF}options\` where option_name not like '%transient%' and option_value regexp 'eval\\\\(|base64_decode\\\\(|<script[^>]+src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|String\\\\.fromCharCode\\\\(|content-slot-[0-9]+|z-index: ?-9999; ?opacity: ?0|left: ?-[0-9]{4,}px;?.{1,2}><p>|kinroyal'")
       [ -n "$o" ] && [ "$o" != NULL ] && add SEDANG db-opsi-mencurigakan "$W" "$DB: $o"
       b=$(q "select group_concat(option_name) from \`${PF}options\` where option_value like 'PD9waH%'")
       [ -n "$b" ] && [ "$b" != NULL ] && add SEDANG db-opsi-php "$W" "$DB: opsi berisi PHP base64: $b"
@@ -372,8 +381,48 @@ if [ $DODB -eq 1 ]; then
       [ "${p:-0}" -gt 0 ] && add SEDANG db-script-di-pos "$W" "$DB: $p pos"
       w=$(q "select group_concat(ID) from \`${PF}posts\` where post_type='wpcode' and post_status='publish' and post_content regexp 'sc_attempt|_pwsa|_WP_PWSA|wp_set_auth_cookie|wp_create_user|wp_insert_user|shell_exec|passthru|base64_decode'")
       [ -n "$w" ] && [ "$w" != NULL ] && add SEDANG db-wpcode "$W" "$DB: snippet WPCode aktif mencurigakan, ID $w"
-      ap=$(q "select count(*) from \`${PF}usermeta\` where meta_key='_application_passwords' and length(meta_value)>10")
-      [ "${ap:-0}" -gt 0 ] && add INFO db-app-password "$W" "$DB: $ap user punya application password (cek pemiliknya)"
+      # application password tetap bisa dipakai login lewat REST walau password user sudah diganti
+      ap=$(q "select group_concat(u.user_login) from \`${PF}usermeta\` m join \`${PF}users\` u on u.ID=m.user_id where m.meta_key='_application_passwords' and length(m.meta_value)>10")
+      [ -n "$ap" ] && [ "$ap" != NULL ] && add INFO db-app-password "$W" "$DB: application password milik: $ap (cek pemiliknya)"
+      # Code Snippets: snippet aktif yang menyisipkan link tersembunyi atau membuka REST untuk mengubah situs dari jauh
+      if [ "$(q "select count(*) from information_schema.tables where table_schema=database() and table_name='${PF}snippets'")" = 1 ]; then
+        cs=$(q "select group_concat(concat(id,':',left(name,40)) separator '; ') from \`${PF}snippets\` where active=1 and (name regexp 'REST Bridge|^MORD ' or code regexp 'left: ?-[0-9]{3,}px|wp_set_auth_cookie|wp_create_user|wp_insert_user|shell_exec|passthru')")
+        [ -n "$cs" ] && [ "$cs" != NULL ] && add MANUAL db-code-snippets "$W" "$DB: snippet aktif berbahaya (plugin Code Snippets) $cs"
+        cw=$(q "select group_concat(id) from \`${PF}snippets\` where active=1 and code regexp 'base64_decode|register_rest_route|safe_style_css|eval *[(]' and not (name regexp 'REST Bridge|^MORD ' or code regexp 'left: ?-[0-9]{3,}px|wp_set_auth_cookie|wp_create_user|wp_insert_user|shell_exec|passthru')")
+        [ -n "$cw" ] && [ "$cw" != NULL ] && add SEDANG db-code-snippets "$W" "$DB: snippet aktif perlu dicek (plugin Code Snippets), ID $cw"
+      fi
+      # item menu yang judulnya berisi link atau blok tersembunyi (link kasino di menu)
+      mn=$(q "select group_concat(ID) from \`${PF}posts\` where post_type='nav_menu_item' and post_title regexp '<a |position: ?absolute|display: ?none|left: ?-[0-9]{3,}px'")
+      [ -n "$mn" ] && [ "$mn" != NULL ] && add MANUAL db-menu-sisipan "$W" "$DB: item menu berisi link/blok tersembunyi, ID $mn"
+      # blok link titipan (geser jauh ke luar layar atau dibuat transparan), di isi pos dan di data Elementor
+      LT='content-slot-[0-9]+|z-index: ?-9999; ?opacity: ?0|left: ?-[0-9]{4,}px;?.{1,2}><p>'
+      hl=$(q "select group_concat(ID) from \`${PF}posts\` where post_type not in ('revision','nav_menu_item') and post_status in ('publish','private','future','draft') and post_content regexp '$LT'")
+      [ -n "$hl" ] && [ "$hl" != NULL ] && add MANUAL db-link-tersembunyi "$W" "$DB: pos/halaman berisi link titipan tersembunyi, ID $hl"
+      he=$(q "select group_concat(distinct p.ID) from \`${PF}postmeta\` m join \`${PF}posts\` p on p.ID=m.post_id where p.post_type<>'revision' and m.meta_key='_elementor_data' and m.meta_value regexp '$LT'")
+      [ -n "$he" ] && [ "$he" != NULL ] && add MANUAL db-elementor-sisipan "$W" "$DB: data Elementor berisi link titipan tersembunyi, ID $he (bandingkan dengan revisi sebelum disisipi)"
+      # bekas spam: kategori/tag judi dan forex (tetap ada walau posnya sudah dihapus)
+      kt=$(q "select count(*) from \`${PF}terms\` t join \`${PF}term_taxonomy\` x on x.term_id=t.term_id where x.taxonomy in ('category','post_tag') and concat(t.name,' ',t.slug) regexp '(^|[^a-z])(casino|kasino|casin|betting|bookmaker|sportsbook|scommesse|poker|jackpots?|freespins|superbet|unibet|wazamba|fonbet|1xbet|x3bet|slot gacor|togel|sbobet)([^a-z]|\$)'")
+      [ "${kt:-0}" -ge 5 ] && add SEDANG db-kategori-judol "$W" "$DB: $kt kategori/tag judi (bekas pos spam)"
+      # pendaftaran user terbuka; berbahaya kalau peran default-nya bukan pelanggan
+      rg=$(q "select concat(coalesce(max(if(option_name='users_can_register',option_value,null)),''),':',coalesce(max(if(option_name='default_role',option_value,null)),'')) from \`${PF}options\` where option_name in ('users_can_register','default_role')")
+      case "$rg" in
+        1:subscriber|1:customer|1:) add INFO db-registrasi-terbuka "$W" "$DB: pendaftaran user terbuka (peran default ${rg#1:}); tutup kalau tidak dipakai";;
+        1:administrator|1:editor|1:shop_manager) add MANUAL db-registrasi-berbahaya "$W" "$DB: pendaftaran user terbuka dengan peran default ${rg#1:}";;
+        1:*) add SEDANG db-registrasi-terbuka "$W" "$DB: pendaftaran user terbuka dengan peran default ${rg#1:}; pastikan memang disengaja";;
+      esac
+      # nama akun yang dipakai peretas (dari razia Desember 2026), apa pun perannya
+      # nama acak (admin_ + 8 hex, atau admin_ + angka-huruf acak 10), nama tiruan, atau email palsu (domain situs + .com, @www., @wordpress.org)
+      ph=$(q "select group_concat(user_login) from \`${PF}users\` where binary user_login regexp '^(admin_[0-9a-f]{8}|admin_[0-9][0-9a-z]{9}|adminbockup|admlnlx|backupsystems|administrator1|heker[a-z0-9]*|hacker[a-z0-9]*)\$' or user_email regexp '@www\\.|\\.(co|sch|ac|or|go|my|web|biz|ponpes|desa)\\.id\\.com\$|@wordpress\\.org\$'")
+      [ -n "$ph" ] && [ "$ph" != NULL ] && add MANUAL db-user-peretas "$W" "$DB: akun khas peretas (nama acak/tiruan atau email palsu): $ph; hapus akunnya (bukan cuma turunkan peran), ganti salt"
+      # akun tanpa peran yang masih punya application password: masih bisa masuk lewat REST
+      pa=$(q "select group_concat(u.user_login) from \`${PF}users\` u join \`${PF}usermeta\` a on a.user_id=u.ID and a.meta_key='_application_passwords' and length(a.meta_value)>10 left join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' where m.meta_value is null or m.meta_value in ('','a:0:{}')")
+      [ -n "$pa" ] && [ "$pa" != NULL ] && add MANUAL db-user-tanpa-peran-aktif "$W" "$DB: akun tanpa peran tapi punya application password: $pa; hapus akunnya"
+      # opsi backdoor WPSM Bridge (memasang plugin antyspam-wp* kembali)
+      ws=$(q "select group_concat(option_name) from \`${PF}options\` where option_name like 'wpsm\\_service\\_%'")
+      [ -n "$ws" ] && [ "$ws" != NULL ] && add MANUAL db-wpsm-backdoor "$W" "$DB: opsi backdoor WPSM Bridge: $ws; hapus opsinya dan plugin antyspam-wp*"
+      # akun tanpa peran: bisa jadi akun peretas yang hanya diturunkan perannya, padahal password-nya masih berlaku
+      nr=$(q "select concat(count(*),' akun: ',left(group_concat(u.user_login),120)) from \`${PF}users\` u left join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' where m.meta_value is null or m.meta_value in ('','a:0:{}') having count(*)>0")
+      [ -n "$nr" ] && add INFO db-user-tanpa-peran "$W" "$DB: $nr (hapus kalau bukan milik pemilik situs)"
       if [ -s "$OUTDIR/.db.err" ]; then printf '%s\t%s\n' "$W" "$(head -1 "$OUTDIR/.db.err" | cut -c1-200)" >> "$DBERR"; else echo "$W" >> "$DBOK"; fi
     done
   done

@@ -22,13 +22,20 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 
 - Pindai berkas PHP (`.php`, `.phtml`, `.phar`, `.inc`, `.ico`, `.suspected`, …) dengan tanda tangan webshell/backdoor yang dikenal (FilesMan, b374k, IndoXploit, ALFA, WSO, `eval(base64_decode(...))`, `eval($_POST...)`, dll).
 - Deteksi PHP di dalam `.ico`, PHP di `wp-content/uploads`, berkas PHP 0 byte, `.htaccess` yang disebar, `.htaccess` yang menjalankan `.txt`/`.jpg` sebagai PHP, webshell yang disimpan sebagai `.txt`, `auto_prepend_file` mencurigakan (termasuk yang tujuannya hilang atau kosong), dan `robots.txt` dengan sitemap domain asing.
-- Deteksi backdoor di `wp-content/mu-plugins` (kode di sini selalu jalan), folder plugin bernama hash, dan PHP bernama acak di folder aset/gambar.
+- Deteksi backdoor di `wp-content/mu-plugins` (kode di sini selalu jalan), folder plugin bernama hash (termasuk yang berawalan pendek, misalnya `bd-22a208fa4899`), dan PHP bernama acak di folder aset/gambar.
+- Deteksi plugin palsu yang menyamarkan kodenya (nama hook dan `ABSPATH` dipecah jadi potongan string) dan kode yang **menyembunyikan akun peretas** dari daftar user, REST API, sitemap, dan halaman author (misalnya disisipkan ke `akismet.php`).
 - Deteksi halaman judol titipan (`.htaccess` yang mengarah ke PHP tersembunyi), kode PHP yang disimpan sebagai `wp-*.gz`, alat phishing, dan webshell yang disamarkan sebagai berkas inti WordPress.
 - Cek akses cPanel yang tertinggal (khusus `-u`/`-a`): akun FTP `defaultftp…`, token API, dan berkas yang ditulis bot lewat cPanel. **Hanya laporan.**
 - **Ransomware**: skrip PHP yang mengenkripsi berkas (enkripsi + menjelajah folder + menghapus/mengganti nama + teks tebusan), berkas yang sudah terenkripsi (`.locked`, `.encrypted`, `.crypt`, dan sejenisnya; 20 berkas atau lebih ditandai `MANUAL`), dan catatan tebusan (`HOW_TO_DECRYPT.txt`, `_readme.txt`, …).
 - Kurangi salah deteksi: log CodeIgniter yang mencatat serangan, aplikasi berbayar yang disandikan (Sendy, SISTEMIT, lisensi tema Garuda), dan `public/index.php` Laravel yang dikunci lisensi diturunkan ke SEDANG (tetap dilaporkan, tidak dikarantina; isi Laravel tetap perlu dibaca).
 - Kurangi salah deteksi: log CodeIgniter, aturan plugin keamanan, dan `eval(...)` yang cuma disebut di komentar tidak lagi ditandai TINGGI.
 - `--db`: cek database WordPress (pos judol, admin baru 30 hari terakhir, opsi/pos berisi script mencurigakan, opsi berisi PHP base64, script sisipan di artikel dan setelan, snippet WPCode mencurigakan, application password). **Hanya laporan.** Jumlah situs yang berhasil dan gagal dicek selalu ditampilkan.
+  Sejak v1.6.0 juga:
+  - snippet aktif plugin **Code Snippets** yang menyisipkan link tersembunyi atau membuka REST untuk mengubah situs dari jauh (misalnya "MORD … REST Bridge");
+  - link titipan tersembunyi (`content-slot-N`, geser ke luar layar, `z-index:-9999; opacity:0`) di item menu, isi pos/halaman, opsi, dan **data Elementor** (`_elementor_data`);
+  - backdoor **WPSM Bridge** (plugin `antyspam-wp*` dengan kode terpecah di `parts/part-NNN.txt`, opsi `wpsm_service_*` yang memasang plugin kembali);
+  - **akun peretas**: nama khas peretas, akun tanpa peran yang masih punya application password, dan daftar akun tanpa peran (akun yang hanya diturunkan perannya tetap bisa login);
+  - sisa kategori/tag judi, pendaftaran user yang terbuka (MANUAL kalau peran default-nya administrator/editor), dan application password beserta pemiliknya.
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
 - Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
 - `--pulihkan`: kembalikan semua berkas dari satu karantina.
@@ -147,6 +154,10 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 3. Kalau temuan TINGGI memang benar, jalankan lagi dengan `--karantina`.
 4. Bersihkan manual berkas yang ditandai **MANUAL** (ganti core WordPress, edit `wp-config.php`/`functions.php`).
 5. Ganti password akun/WordPress/database, update plugin & tema, hapus admin asing. Cabut juga token API dan akun FTP yang tidak dikenal, karena keduanya tetap aktif walau password sudah diganti.
+   - Akun WordPress asing harus **dihapus**, bukan hanya diturunkan perannya: password-nya tetap berlaku dan bisa dipakai login lagi (misalnya untuk membuat application password).
+   - Ganti *salt* di `wp-config.php` (`wp config shuffle-salts`) supaya semua sesi login yang dicuri ikut keluar, dan hapus application password yang tidak dikenal.
+   - Cek juga isi database, bukan hanya berkas: snippet plugin Code Snippets/WPCode, item menu, widget, dan opsi bisa berisi link titipan walau semua berkas sudah bersih.
+   - Link yang disisipkan ke halaman Elementor tidak cukup dibersihkan dari teks pos: bandingkan `_elementor_data` dengan revisi sebelum disisipi, buang hanya elemen buatan peretas, lalu kosongkan cache CSS Elementor.
 6. Pasang cron harian dengan `--since` supaya infeksi ulang cepat ketahuan.
 
 ## Contoh cron
@@ -160,6 +171,7 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 
 - **`Permission denied` saat menjalankan dari `/tmp`.** `/tmp` sering di-mount `noexec`. Jalankan dengan `bash malscan-serverhosting.sh ...` atau pasang di `/usr/local/sbin`.
 - **Server tanpa cPanel** (aaPanel, CyberPanel, VPS biasa): pakai `-p /var/www` atau `-p /home`. Pengecekan khusus cPanel otomatis dilewati.
+- **DirectAdmin**: situs ada di `/home/<user>/domains/<domain>/public_html`, lebih dalam dari jangkauan cek database. Untuk `--db`, beri `-p /home/<user>/domains` per user.
 - **Server sibuk**: pakai `--since` supaya hanya berkas yang baru berubah yang dipindai.
 - **Ubah lokasi laporan**: `--dir /backup/malscan` atau `export MALSCAN_DIR=/backup/malscan`.
 - **Menambah tanda tangan sendiri**: edit variabel `SIG_TINGGI` / `SIG_SEDANG` (regex `grep -E`) di bagian atas skrip.
