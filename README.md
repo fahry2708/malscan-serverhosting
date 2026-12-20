@@ -36,6 +36,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
   - backdoor **WPSM Bridge** (plugin `antyspam-wp*` dengan kode terpecah di `parts/part-NNN.txt`, opsi `wpsm_service_*` yang memasang plugin kembali);
   - **akun peretas**: nama khas peretas, akun tanpa peran yang masih punya application password, dan daftar akun tanpa peran (akun yang hanya diturunkan perannya tetap bisa login);
   - sisa kategori/tag judi, pendaftaran user yang terbuka (MANUAL kalau peran default-nya administrator/editor), dan application password beserta pemiliknya.
+- Sejak v1.6.1: backdoor **hacklink panel287** (plugin palsu berisi kelas `WP_System_Cache_<hex>` dengan URL panel disandikan base64), aturan bawaan Imunify (`wp-content/imunify-security/rules.php`) tidak lagi dianggap webshell, dan ringkasan/email mencantumkan lokasi folder hasil dan karantina di server.
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
 - Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
 - `--pulihkan`: kembalikan semua berkas dari satu karantina.

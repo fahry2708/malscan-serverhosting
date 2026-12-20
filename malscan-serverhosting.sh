@@ -22,7 +22,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.6.0
+VERSION=1.6.1
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -104,6 +104,8 @@ SIG_TINGGI+='|Complete File Manager with All Features|define\(.SAVE_DIR., ?__DIR
 # Plugin palsu yang menyamarkan kode (nama hook dan ABSPATH dipecah jadi potongan string), dan kode yang menyembunyikan akun peretas
 # dari daftar user, REST API, sitemap, dan halaman author (ditemukan disisipkan ke akismet.php)
 SIG_TINGGI+='|add_(action|filter)\(\s*"[^"]{1,3}"\s*\.\s*"[^"]{1,3}"\s*\.\s*"|defined\(\s*["'"'"']ABSP["'"'"']\s*\.\s*["'"'"']ATH["'"'"']|#user-[0-9]+ ?\{ ?display: ?none|wp_extra_bot_heartbeat|#\^/wp/v2/users/[0-9]+|query_where \.= \$wpdb->prepare\( ?. AND ID <> %d'
+# backdoor hacklink (panel287): URL panel disimpan base64 di kelas palsu WP_System_Cache_<hex>
+SIG_TINGGI+='|panel287\.com|cGFuZWwyODcuY29t|aGFja2xpbms|class WP_System_Cache_[0-9a-f]{6}'
 # Backdoor WPSM Bridge (plugin antyspam-wp*): kode dipecah ke parts/part-NNN.txt lalu dijalankan lewat eval, memasang diri ulang dari opsi database
 SIG_TINGGI+='|WPSM_Bridge_Plugin|wpsm_service_(connection|audit|guard)|WPSM_GUARD_OFF|wpsm-guard-off\.flag'
 # Ransomware PHP: teks tebusan atau nama alat yang jelas
@@ -117,7 +119,7 @@ ALLOW_B64='/wp-content/plugins/(jetpack|wordfence|official-facebook-pixel|wp-sta
 # Pustaka lama yang wajar memakai create_function / preg_replace /e — hanya kedua pola itu yang diabaikan
 ALLOW_LIB='/(phpseclib|_?tcpdf[^/]*|dompdf|mpdf|adodb[^/]*|smarty|geshi|Mysqldump|simplepie)/'
 # Plugin keamanan yang menyebut nama eksploit di aturannya — diturunkan ke SEDANG, tidak dikarantina
-ALLOW_WP2SHELL='/wp-content/plugins/(hide-my-wp|compromise-scanner-for-wp2shell|page-optimization)/'
+ALLOW_WP2SHELL='(/wp-content/plugins/(hide-my-wp|compromise-scanner-for-wp2shell|page-optimization)/|/wp-content/imunify-security/rules\.php$)'
 # Log CodeIgniter: hanya aman kalau baris pertamanya menghentikan eksekusi (defined BASEPATH)
 LOG_CI='/logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$'
 # Isi mu-plugins yang tidak wajar (kode di sini selalu jalan dan tidak terlihat di daftar plugin biasa)
@@ -474,7 +476,11 @@ SUM=$OUTDIR/ringkasan.txt
   echo "TINGGI: $(awk -F'\t' '$1=="TINGGI"' "$REP" | wc -l) | SEDANG: $(awk -F'\t' '$1=="SEDANG"' "$REP" | wc -l) | MANUAL: $(awk -F'\t' '$1=="MANUAL"' "$REP" | wc -l) | INFO: $(awk -F'\t' '$1=="INFO"' "$REP" | wc -l) | dikarantina: $QN"
   echo; for t in TINGGI MANUAL SEDANG; do awk -F'\t' -v t="$t" '$1==t{printf "%-7s %-22s %s\n        %s\n",$1,$2,$3,$4}' "$REP"; done | head -400
   echo; awk -F'\t' '$1=="INFO"{printf "INFO    %-22s %s — %s\n",$2,$3,$4}' "$REP"
-  echo; echo "laporan: $REP"
+  echo; echo "== lokasi di server $(hostname -f 2>/dev/null || hostname)"
+  echo "folder hasil  : $OUTDIR"
+  echo "laporan       : $REP"
+  echo "karantina     : $BASE/karantina/  (tiap folder punya manifest)"
+  echo "semua hasil   : ls -1t $BASE/scan/"
   [ $KARANTINA -eq 1 ] && echo "karantina: $QDIR  (pulihkan: $0 --pulihkan $QDIR/manifest.tsv)"
 } > "$SUM"
 cat "$SUM"
