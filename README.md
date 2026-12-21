@@ -36,6 +36,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
   - backdoor **WPSM Bridge** (plugin `antyspam-wp*` dengan kode terpecah di `parts/part-NNN.txt`, opsi `wpsm_service_*` yang memasang plugin kembali);
   - **akun peretas**: nama khas peretas, akun tanpa peran yang masih punya application password, dan daftar akun tanpa peran (akun yang hanya diturunkan perannya tetap bisa login);
   - sisa kategori/tag judi, pendaftaran user yang terbuka (MANUAL kalau peran default-nya administrator/editor), dan application password beserta pemiliknya.
+- Sejak v1.7.1: application password tanaman peretas (nama khas seperti `auto-bootstrap`, `sentinel`, `content-sync`, `PBN Automation`) dilaporkan MANUAL `db-app-password-peretas`; akun peretas berulang (`jonggo`, `sisca`, `kaysan`, `content_operator`) masuk daftar akun peretas. Application password tetap bisa dipakai lewat REST walau password akun sudah diganti, jadi buang application password + `session_tokens`-nya.
 - `--server` (sejak v1.7.0): cek tingkat server, **hanya laporan**, bisa dijalankan sendiri tanpa target akun:
   - program yang jalan dari `/tmp`, `/dev/shm` atau berkas yang sudah dihapus, miner kripto/backdoor dikenal (nama persis, jadi thread kernel `kdevtmpfs` tidak ikut), proses akun non-PHP yang lama memakan CPU tinggi;
   - cron akun yang menarik lalu menjalankan skrip (`curl|sh`, `base64 -d`, `python -c`, `/dev/tcp`, berkas di `/tmp`). Cron aplikasi yang hanya memanggil URL tidak dilaporkan;

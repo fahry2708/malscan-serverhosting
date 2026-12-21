@@ -24,7 +24,7 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.7.0
+VERSION=1.7.1
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -389,6 +389,9 @@ if [ $DODB -eq 1 ]; then
       # application password tetap bisa dipakai login lewat REST walau password user sudah diganti
       ap=$(q "select group_concat(u.user_login) from \`${PF}usermeta\` m join \`${PF}users\` u on u.ID=m.user_id where m.meta_key='_application_passwords' and length(m.meta_value)>10")
       [ -n "$ap" ] && [ "$ap" != NULL ] && add INFO db-app-password "$W" "$DB: application password milik: $ap (cek pemiliknya)"
+      # application password tanaman peretas: nama khas jaringan PBN/backlink (dari razia Desember 2026)
+      apx=$(q "select group_concat(u.user_login) from \`${PF}usermeta\` m join \`${PF}users\` u on u.ID=m.user_id where m.meta_key='_application_passwords' and m.meta_value regexp '\"name\";s:[0-9]+:\"(auto-bootstrap|sentinel|probe-test|content-sync|Website System Key|PBN Automation|WP Admin Bot|auto-job-|AutoPoster-|WP Cron [0-9a-f]{4})'")
+      [ -n "$apx" ] && [ "$apx" != NULL ] && add MANUAL db-app-password-peretas "$W" "$DB: application password tanaman peretas milik: $apx; buang application password + session_tokens akun itu, hapus akunnya bila akun peretas, blokir IP last_ip"
       # Code Snippets: snippet aktif yang menyisipkan link tersembunyi atau membuka REST untuk mengubah situs dari jauh
       if [ "$(q "select count(*) from information_schema.tables where table_schema=database() and table_name='${PF}snippets'")" = 1 ]; then
         cs=$(q "select group_concat(concat(id,':',left(name,40)) separator '; ') from \`${PF}snippets\` where active=1 and (name regexp 'REST Bridge|^MORD ' or code regexp 'left: ?-[0-9]{3,}px|wp_set_auth_cookie|wp_create_user|wp_insert_user|shell_exec|passthru')")
@@ -417,11 +420,11 @@ if [ $DODB -eq 1 ]; then
       esac
       # nama akun yang dipakai peretas (dari razia Desember 2026), apa pun perannya
       # nama acak (admin_ + 8 hex, atau admin_ + angka-huruf acak 10), nama tiruan, atau email palsu (domain situs + .com, @www., @wordpress.org)
-      ph=$(q "select group_concat(user_login) from \`${PF}users\` where binary user_login regexp '^(admin_[0-9a-f]{8}|admin_[0-9][0-9a-z]{9}|adminbockup|admlnlx|backupsystems|administrator1|heker[a-z0-9]*|hacker[a-z0-9]*)\$' or user_email regexp '@www\\.|\\.(co|sch|ac|or|go|my|web|biz|ponpes|desa)\\.id\\.com\$|@wordpress\\.org\$'")
+      ph=$(q "select group_concat(user_login) from \`${PF}users\` where binary user_login regexp '^(admin_[0-9a-f]{8}|admin_[0-9][0-9a-z]{9}|adminbockup|admlnlx|backupsystems|administrator1|heker[a-z0-9]*|hacker[a-z0-9]*|jonggo|sisca|kaysan|content_operator)\$' or user_email regexp '@www\\.|\\.(co|sch|ac|or|go|my|web|biz|ponpes|desa)\\.id\\.com\$|@wordpress\\.org\$'")
       [ -n "$ph" ] && [ "$ph" != NULL ] && add MANUAL db-user-peretas "$W" "$DB: akun khas peretas (nama acak/tiruan atau email palsu): $ph; hapus akunnya (bukan cuma turunkan peran), ganti salt"
       # akun tanpa peran yang masih punya application password: masih bisa masuk lewat REST
       pa=$(q "select group_concat(u.user_login) from \`${PF}users\` u join \`${PF}usermeta\` a on a.user_id=u.ID and a.meta_key='_application_passwords' and length(a.meta_value)>10 left join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' where m.meta_value is null or m.meta_value in ('','a:0:{}')")
-      [ -n "$pa" ] && [ "$pa" != NULL ] && add MANUAL db-user-tanpa-peran-aktif "$W" "$DB: akun tanpa peran tapi punya application password: $pa; hapus akunnya"
+      [ -n "$pa" ] && [ "$pa" != NULL ] && add MANUAL db-user-tanpa-peran-aktif "$W" "$DB: akun tanpa peran tapi punya application password: $pa; buang application password + sesinya (akun lama bisa milik pengguna asli yang dibajak)"
       # opsi backdoor WPSM Bridge (memasang plugin antyspam-wp* kembali)
       ws=$(q "select group_concat(option_name) from \`${PF}options\` where option_name like 'wpsm\\_service\\_%'")
       [ -n "$ws" ] && [ "$ws" != NULL ] && add MANUAL db-wpsm-backdoor "$W" "$DB: opsi backdoor WPSM Bridge: $ws; hapus opsinya dan plugin antyspam-wp*"
