@@ -10,6 +10,8 @@
 #   --since YYYY-MM-DD   hanya berkas yang berubah sejak tanggal ini (mtime ATAU ctime)
 #   --db                 ikut cek database WordPress (hanya laporan)
 #   --db-saja            hanya cek database, berkas tidak dipindai (cepat)
+#   --server             ikut cek tingkat server: proses asing/miner, cron yang menarik skrip,
+#                        kunci SSH akun baru, kirim email massal, koneksi keluar ke port aneh
 #   --karantina          pindahkan temuan TINGGI ke karantina (kecuali berkas terlindung)
 #   --mail <alamat>      kirim ringkasan via email (butuh perintah `mail`)
 #   --tanpa-mail         jangan kirim email walau alamat default diatur di /etc/malscan-serverhosting.conf
@@ -22,13 +24,13 @@
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 set -o pipefail
-VERSION=1.6.1
+VERSION=1.7.0
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
 
 BASE=${MALSCAN_DIR:-/root/malscan-serverhosting}
-USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; DBONLY=0; KARANTINA=0; MAILTO=""; RESTORE=""
+USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; DOSERVER=0; DBONLY=0; KARANTINA=0; MAILTO=""; RESTORE=""
 # alamat default: satu baris MAILTO=nama@contoh.com (dibaca sebagai teks, tidak dieksekusi)
 CONF=/etc/malscan-serverhosting.conf
 [ -f "$CONF" ] && MAILTO=$(sed -nE 's/^MAILTO=["'"'"']?([A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+)["'"'"']?[[:space:]]*$/\1/p' "$CONF" | head -1)
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --since) need "$1" "$2"; date -d "$2" >/dev/null 2>&1 || die "tanggal tidak valid: $2"; SINCE="$2"; shift 2;;
     --db) DODB=1; shift;;
     --db-saja) DODB=1; DBONLY=1; shift;;
+    --server) DOSERVER=1; shift;;
     --karantina) KARANTINA=1; shift;;
     --mail) need "$1" "$2"; MAILTO="$2"; shift 2;;
     --tanpa-mail) MAILTO=""; shift;;
@@ -73,7 +76,7 @@ if [ -n "$RESTORE" ]; then
   echo "total dipulihkan: $n"; exit 0
 fi
 
-[ ${#USERS[@]} -eq 0 ] && [ $ALL -eq 0 ] && [ ${#PATHS[@]} -eq 0 ] && { usage; exit 1; }
+[ ${#USERS[@]} -eq 0 ] && [ $ALL -eq 0 ] && [ ${#PATHS[@]} -eq 0 ] && [ $DOSERVER -eq 0 ] && { usage; exit 1; }
 [ -n "$MAILTO" ] && ! command -v mail >/dev/null && die "--mail butuh perintah 'mail' (mailx/s-nail)"
 CPANEL=0; [ -d /var/cpanel/users ] && CPANEL=1
 [ $ALL -eq 1 ] && [ $CPANEL -eq 0 ] && die "-a hanya untuk server cPanel (/var/cpanel/users tidak ada); pakai -p"
@@ -87,9 +90,9 @@ fi
 for u in "${USERS[@]}"; do
   h=$(getent passwd "$u" | cut -d: -f6); [ -d "$h" ] && PATHS+=("$h") || echo "user tidak ditemukan: $u"
 done
-[ ${#PATHS[@]} -eq 0 ] && { echo "tidak ada target"; exit 1; }
+[ ${#PATHS[@]} -eq 0 ] && [ $DOSERVER -eq 0 ] && { echo "tidak ada target"; exit 1; }
 printf '%s\n' "${PATHS[@]}" > "$OUTDIR/target.lst"
-TARGET="${PATHS[*]}"; [ ${#PATHS[@]} -gt 5 ] && TARGET="${#PATHS[@]} direktori (daftar: $OUTDIR/target.lst)"
+TARGET="${PATHS[*]}"; [ ${#PATHS[@]} -eq 0 ] && TARGET="server saja"; [ ${#PATHS[@]} -gt 5 ] && TARGET="${#PATHS[@]} direktori (daftar: $OUTDIR/target.lst)"
 echo "== malscan-serverhosting $TS | target: $TARGET | since=${SINCE:-semua} | karantina=$KARANTINA | db=$DODB"
 
 FINDOPT=(); [ -n "$SINCE" ] && FINDOPT=(\( -newermt "$SINCE" -o -newerct "$SINCE" \))   # ctime: tanggal berkas bisa dipalsukan dengan touch
@@ -431,6 +434,80 @@ if [ $DODB -eq 1 ]; then
   rm -f "$OUTDIR/.db.err"
   echo "-- database diperiksa: $(wc -l < "$DBOK") situs, gagal: $(wc -l < "$DBERR")"
   [ -s "$DBERR" ] && add INFO db-tidak-terbaca "-" "$(wc -l < "$DBERR") situs → $DBERR"
+fi
+
+# ---------- 3b. tanda penyalahgunaan di tingkat server (--server, hanya laporan) ----------
+if [ $DOSERVER -eq 1 ]; then
+  echo "-- cek tingkat server (proses, cron, kunci SSH, email, koneksi keluar)"
+  # akun sistem/layanan yang tidak dianggap akun hosting
+  SYSU='^(root|mysql|nobody|dovecot|dovenull|mailnull|mail|named|cpanel[a-z0-9_-]*|redis|postgres|mongod|dbus|polkitd|chrony|systemd-[a-z-]+|rpc|rpcuser|nscd|sshd|exim|apache|nginx|lsadm|litespeed|diradmin|clamav|_?imunify[a-z0-9_-]*|cagefs|memcached|jetbackup|jetapps|saslauth|tss|unbound|ntp|avahi|sssd|uuidd|munin|zabbix|netdata|prometheus|node_exporter|elasticsearch|opensearch|rabbitmq|solr|tomcat|wp-toolkit|sw-cp-server|cpguard|_cpguard)$'
+  WEBPHP='(lsphp|php-fpm|php-cgi|/php[0-9.]*$|/php$|httpd|litespeed|lshttpd|nginx)'
+  # 1a. program yang jalan dari folder sementara atau sudah dihapus
+  for p in /proc/[0-9]*; do
+    e=$(readlink "$p/exe" 2>/dev/null) || continue
+    case "$e" in /tmp/*|/var/tmp/*|/dev/shm/*|*" (deleted)") ;; *) continue ;; esac
+    u=$(stat -c %U "$p" 2>/dev/null); [[ "$u" =~ $SYSU ]] && continue
+    [[ "$e" =~ $WEBPHP || "$e" == /memfd:* ]] && continue
+    add MANUAL proses-asing "$e" "user $u pid ${p#/proc/}: $(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-120)"
+  done
+  # 1b. miner kripto / backdoor dikenal (nama persis supaya thread kernel kdevtmpfs tidak ikut)
+  ps -eo user:32=,pid=,comm=,args= 2>/dev/null | awk -v me=$$ '
+    $3 == "awk" || $3 == "grep" || $2 == me || $0 ~ /malscan-serverhosting/ {next}
+    $3 ~ /^(xmrig|xmr-stak|kdevtmpfsi|kinsing|minerd|cpuminer|nbminer|t-rex|lolminer|srbminer|gs-netcat|gs-dbus|sysupdate|networkservice)$/ ||
+    tolower($0) ~ /stratum\+(tcp|ssl)|--donate-level|moneroocean|c3pool|supportxmr|hashvault|nanopool|herominers|2miner|nicehash/ {print}' |
+  while read -r u pid comm args; do add MANUAL miner-backdoor "pid $pid" "user $u: $comm $(printf '%s' "$args" | cut -c1-120)"; done
+  # 1c. proses user (bukan web/PHP) yang lama memakan CPU tinggi
+  ps -eo user:32=,pid=,pcpu=,etimes=,comm=,args= --sort=-pcpu 2>/dev/null | awk '$3>=80 && $4>=600' | head -20 |
+  while read -r u pid cpu et comm args; do
+    [[ "$u" =~ $SYSU || "$comm" =~ ^(lsphp|php-fpm|php-cgi|php|httpd|litespeed|lshttpd|nginx)$ ]] && continue
+    add SEDANG proses-cpu-tinggi "pid $pid" "user $u, CPU ${cpu}% selama $((et/60)) menit: $comm $(printf '%s' "$args" | cut -c1-100)"
+  done
+  # 2. cron akun yang menarik lalu menjalankan skrip dari luar
+  for f in /var/spool/cron/* /var/spool/cron/crontabs/*; do
+    [ -f "$f" ] || continue; u=${f##*/}; [[ "$u" =~ $SYSU ]] && continue
+    grep -nvE '^\s*(#|$|[A-Z_]+=)' "$f" 2>/dev/null |
+      grep -E '(curl|wget|fetch)[^|;]*\|\s*(ba|da|z|k)?sh|base64 +(-d|--decode)|python[0-9.]* +-c|perl +-e|/dev/tcp/|(^|[ ;])(/tmp|/var/tmp|/dev/shm)/|nohup .*(/tmp|/dev/shm)|chmod +\+?x +/' |
+      while IFS= read -r l; do add MANUAL cron-tarik-skrip "$f" "user $u baris ${l%%:*}: ${l#*:}"; done
+  done
+  # 3. kunci SSH akun yang berubah 14 hari terakhir
+  for f in /home*/*/.ssh/authorized_keys /home*/*/.ssh/authorized_keys2; do
+    [ -f "$f" ] || continue; u=$(stat -c %U "$f"); [[ "$u" =~ $SYSU ]] && continue
+    [ -n "$(find "$f" -newermt '-14 days' 2>/dev/null)" ] || continue
+    add SEDANG kunci-ssh-baru "$f" "user $u, diubah $(stat -c %y "$f" | cut -c1-16), kunci: $(awk 'NF{print ($3==""?"(tanpa label)":$3)}' "$f" | paste -sd, | cut -c1-100)"
+  done
+  # 4. email: antrean, pengirim lokal non-cron, kotak surat untuk kirim massal, banjir output cron
+  ELOG=; for x in /var/log/exim_mainlog /var/log/exim/mainlog; do [ -f "$x" ] && { ELOG=$x; break; }; done
+  if command -v exim >/dev/null 2>&1; then
+    n=$(exim -bpc 2>/dev/null || echo 0); [ "${n:-0}" -ge 500 ] && add SEDANG email-antrean "-" "antrean exim $n pesan (cek: exim -bp | exiqsumm)"
+  fi
+  if [ -n "$ELOG" ]; then
+    D1=$(date -d '-1 day' '+%F %T')
+    awk -v d="$D1" '($1" "$2)>=d && / <= /' "$ELOG" > "$OUTDIR/email-24jam.txt" 2>/dev/null
+    grep -oE 'U=[^ ]+ P=local' "$OUTDIR/email-24jam.txt" | awk '{print substr($1,3)}' | sort | uniq -c | sort -rn | awk '$1>=200' |
+    while read -r n u; do
+      [[ "$u" =~ $SYSU ]] && continue
+      c=$(grep -E "U=$u P=local" "$OUTDIR/email-24jam.txt" | grep -c 'T="Cron <')
+      if [ $((n - c)) -ge 300 ]; then add SEDANG email-kirim-massal "$u" "$((n - c)) email dari skrip akun dalam 24 jam (bukan output cron) — cek spam/form kontak"
+      elif [ "$c" -ge 1000 ]; then add INFO email-output-cron "$u" "$c email output cron dalam 24 jam — tambahkan >/dev/null 2>&1 di cron atau kosongkan MAILTO"; fi
+    done
+    grep -oE 'A=dovecot_[a-z]+:[^ ]+' "$OUTDIR/email-24jam.txt" | cut -d: -f2 | sort | uniq -c | sort -rn | awk '$1>=500' |
+    while read -r n a; do add SEDANG email-akun-massal "$a" "$n email dikirim lewat login SMTP dalam 24 jam — password bocor? cek IP pengirim"; done
+    rm -f "$OUTDIR/email-24jam.txt"
+  fi
+  # 5. koneksi keluar dari proses akun ke port tak biasa
+  if command -v ss >/dev/null 2>&1; then
+    ss -Htnp state established 2>/dev/null | while read -r _ _ loc peer procs; do
+      lp=${loc##*:}; rp=${peer##*:}; ra=${peer%:*}; ra=${ra#[}; ra=${ra%]}
+      [ "$lp" -ge 32768 ] 2>/dev/null || continue
+      case "$ra" in 127.*|::1|::ffff:127.*) continue ;; esac
+      case " $rp " in *" 80 "*|*" 443 "*|*" 25 "*|*" 465 "*|*" 587 "*|*" 993 "*|*" 995 "*|*" 110 "*|*" 143 "*|*" 53 "*|*" 3306 "*|*" 5432 "*|*" 6379 "*|*" 27017 "*|*" 22 "*|*" 21 "*|*" 853 "*|*" 8443 "*|*" 2083 "*|*" 2087 "*) continue ;; esac
+      pid=$(printf '%s' "$procs" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2); [ -n "$pid" ] || continue
+      u=$(stat -c %U "/proc/$pid" 2>/dev/null) || continue; [[ "$u" =~ $SYSU ]] && continue
+      cmd=$(printf '%s' "$procs" | grep -oE '"[^"]+"' | head -1 | tr -d '"')
+      case " $rp " in *" 3333 "*|*" 4444 "*|*" 5555 "*|*" 7777 "*|*" 9999 "*|*" 14433 "*|*" 14444 "*|*" 45700 "*|*" 10128 "*|*" 20128 "*|*" 1111 "*) lv=MANUAL; k=koneksi-port-miner ;; *) lv=SEDANG; k=koneksi-keluar-asing ;; esac
+      printf '%s\t%s\t%s\t%s\n' "$lv" "$k" "$u" "$cmd pid $pid → $peer"
+    done | sort -u -t$'\t' -k3,3 -k4,4 | head -30 | while IFS=$'\t' read -r lv k u m; do add "$lv" "$k" "$u" "$m"; done
+  fi
 fi
 
 # ---------- 4. karantina ----------

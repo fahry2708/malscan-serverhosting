@@ -36,6 +36,12 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
   - backdoor **WPSM Bridge** (plugin `antyspam-wp*` dengan kode terpecah di `parts/part-NNN.txt`, opsi `wpsm_service_*` yang memasang plugin kembali);
   - **akun peretas**: nama khas peretas, akun tanpa peran yang masih punya application password, dan daftar akun tanpa peran (akun yang hanya diturunkan perannya tetap bisa login);
   - sisa kategori/tag judi, pendaftaran user yang terbuka (MANUAL kalau peran default-nya administrator/editor), dan application password beserta pemiliknya.
+- `--server` (sejak v1.7.0): cek tingkat server, **hanya laporan**, bisa dijalankan sendiri tanpa target akun:
+  - program yang jalan dari `/tmp`, `/dev/shm` atau berkas yang sudah dihapus, miner kripto/backdoor dikenal (nama persis, jadi thread kernel `kdevtmpfs` tidak ikut), proses akun non-PHP yang lama memakan CPU tinggi;
+  - cron akun yang menarik lalu menjalankan skrip (`curl|sh`, `base64 -d`, `python -c`, `/dev/tcp`, berkas di `/tmp`). Cron aplikasi yang hanya memanggil URL tidak dilaporkan;
+  - kunci SSH akun yang berubah 14 hari terakhir;
+  - email: antrean Exim besar, akun yang mengirim banyak email non-cron (spam/form kontak), kotak surat yang dipakai kirim massal (password bocor), dan output cron yang membanjiri email;
+  - koneksi keluar dari proses akun ke port tak biasa (port pool miner = MANUAL).
 - Sejak v1.6.1: backdoor **hacklink panel287** (plugin palsu berisi kelas `WP_System_Cache_<hex>` dengan URL panel disandikan base64), aturan bawaan Imunify (`wp-content/imunify-security/rules.php`) tidak lagi dianggap webshell, dan ringkasan/email mencantumkan lokasi folder hasil dan karantina di server.
 - `--karantina`: pindahkan temuan **TINGGI** ke folder karantina beserta manifest (sha256, mode, pemilik). Berkas inti (`wp-config.php`, `index.php`, `functions.php`, `.htaccess`, `wp-admin/`, `wp-includes/`) **tidak pernah dipindah**, cuma ditandai `MANUAL`.
 - Pengaman otomatis: kalau homepage domain berubah dari 2xx/3xx jadi 5xx setelah karantina, berkas dari docroot itu langsung dikembalikan (khusus cPanel).
@@ -165,7 +171,10 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 
 ```cron
 # pindai berkas yang berubah 2 hari terakhir, tiap malam, kirim ringkasan
-30 2 * * * /usr/local/sbin/malscan-serverhosting -a --since "$(date -d '2 days ago' +\%F)" --mail admin@example.com >/dev/null 2>&1
+30 2 * * * /usr/local/sbin/malscan-serverhosting -a --since "$(date -d '2 days ago' +\%F)" --db --server --mail admin@example.com >/dev/null 2>&1
+
+# hanya cek tingkat server (cepat), tiap jam
+15 * * * * /usr/local/sbin/malscan-serverhosting --server --tanpa-mail >/dev/null 2>&1
 ```
 
 ## Tips & masalah umum
