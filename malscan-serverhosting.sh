@@ -27,7 +27,7 @@
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=1.8.0
+VERSION=1.8.1
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -399,6 +399,41 @@ def ambil(v, loc):
             return None
         except Exception: pass
     return None
+# Indeks md5 SEMUA versi WordPress (4.0+, en_US): berkas yang identik dengan berkas resmi versi lain
+# adalah sisa upgrade / versi campur, bukan malware. Versi lama tidak pernah berubah, jadi cache disimpan permanen.
+def semua_versi():
+    sc = f"{cache}/stable-check.json"
+    try:
+        if not os.path.isfile(sc) or os.path.getmtime(sc) < __import__("time").time() - 86400:
+            d = urllib.request.urlopen("https://api.wordpress.org/core/stable-check/1.0/", timeout=25).read()
+            json.loads(d); open(sc, "wb").write(d)
+        vers = [v for v in json.load(open(sc)) if re.match(r"^([4-9]|\d\d)\.", v)]
+    except Exception:
+        return None, None
+    per_jalur, semua = {}, set()
+    for v in vers:
+        c = f"{cache}/md5-{v}-en_US.json"; d = None
+        if os.path.isfile(c):
+            try: d = json.load(open(c))
+            except Exception: d = None
+        if d is None:
+            try:
+                raw = urllib.request.urlopen(f"https://api.wordpress.org/core/checksums/1.0/?version={v}&locale=en_US", timeout=25).read()
+                d = json.loads(raw); open(c, "wb").write(raw)
+            except Exception: continue
+        d = d.get("checksums") or {}
+        if isinstance(d, dict) and v in d: d = d[v]
+        if not isinstance(d, dict): continue
+        for p, h in d.items():
+            per_jalur.setdefault(p, set()).add(h); semua.add(h)
+    return per_jalur, semua
+IDX, IDX_SEMUA = semua_versi()
+def md5(f):
+    try: return hashlib.md5(open(f, "rb").read()).hexdigest()
+    except OSError: return None
+nlst = [0]
+def daftar(nama, isi):
+    nlst[0] += 1; lst = f"{outdir}/{nama}-{nlst[0]}.lst"; open(lst, "w").write("\n".join(isi) + "\n"); return lst
 BAHAYA = re.compile(rb"eval\s*\(|assert\s*\(|base64_decode|gzinflate|gzuncompress|str_rot13|\$_(POST|GET|REQUEST|COOKIE|FILES)|file_put_contents|move_uploaded_file|shell_exec|passthru|proc_open|DB_PASSWORD|wp_set_auth_cookie|create_function|\\x[0-9a-fA-F]{2}\\x[0-9a-fA-F]{2}")
 gagal = []
 for r, fs in sorted(roots.items()):
@@ -408,20 +443,29 @@ for r, fs in sorted(roots.items()):
     if not v: gagal.append(r); continue
     cs = (ambil(v.group(1), loc.group(1)) if loc else None) or ambil(v.group(1), "en_US")
     if not cs: gagal.append(f"{r} ({v.group(1)})"); continue
-    beda, asing = [], []
+    beda, asing, campur, lama, salah = [], [], [], [], []
     for f in sorted(set(fs)):
         rel = f[len(r) + 1:]
         if rel in cs:
-            try: h = hashlib.md5(open(f, "rb").read()).hexdigest()
-            except OSError: continue
-            if h != cs[rel]: beda.append(f)
+            h = md5(f)
+            if h is None or h == cs[rel]: continue
+            if IDX and h in IDX.get(rel, ()): campur.append(f)      # berkas resmi versi lain di jalur yang sama
+            else: beda.append(f)
         elif rel not in ("wp-config.php",) and not rel.startswith("wp-content/"):
-            asing.append(f)
+            h = md5(f) if IDX else None
+            if h and h in IDX.get(rel, ()): lama.append(f)          # sisa versi lama yang tidak terhapus saat upgrade
+            elif h and h in IDX_SEMUA: salah.append(f)              # salinan berkas resmi di jalur lain
+            else: asing.append(f)
+    if campur:
+        print(f"INFO\tinti-wp-versi-campur\t{r}\t{len(campur)} berkas inti = WordPress resmi versi lain (upgrade tidak tuntas) → {daftar('inti-versi-campur', campur)}")
+    if lama:
+        print(f"INFO\tinti-wp-sisa-versi-lama\t{r}\t{len(lama)} berkas resmi WordPress versi lama tertinggal → {daftar('inti-sisa-lama', lama)}")
+    if salah:
+        print(f"INFO\tinti-wp-salinan-salah-tempat\t{r}\t{len(salah)} salinan berkas resmi WordPress di jalur lain (unggahan salah folder) → {daftar('inti-salah-tempat', salah)}")
     if len(beda) > 20:
-        lst = f"{outdir}/inti-diubah-{len(roots)}-{abs(hash(r))}.lst"; open(lst, "w").write("\n".join(beda) + "\n")
-        print(f"MANUAL\tinti-wp-diubah\t{r}\t{len(beda)} berkas inti WordPress {v.group(1)} berbeda dari aslinya (ditimpa/versi campur) → {lst}")
+        print(f"MANUAL\tinti-wp-diubah\t{r}\t{len(beda)} berkas inti WordPress {v.group(1)} diubah (tidak cocok versi resmi mana pun) → {daftar('inti-diubah', beda)}")
     else:
-        for f in beda: print(f"MANUAL\tinti-wp-diubah\t{f}\tberbeda dari WordPress {v.group(1)} resmi; ganti dengan berkas asli (jangan dihapus)")
+        for f in beda: print(f"MANUAL\tinti-wp-diubah\t{f}\tberbeda dari semua versi resmi WordPress; ganti dengan berkas asli {v.group(1)} (jangan dihapus)")
     kosong = []
     for f in asing:
         try:
@@ -437,6 +481,8 @@ for r, fs in sorted(roots.items()):
 if gagal:
     open(f"{outdir}/inti-tidak-dicek.lst", "w").write("\n".join(gagal) + "\n")
     print(f"INFO\tinti-wp-tidak-dicek\t-\t{len(gagal)} situs: checksum resmi tidak terambil → {outdir}/inti-tidak-dicek.lst")
+if IDX is None:
+    print(f"INFO\tinti-wp-indeks-versi\t-\tindeks semua versi WordPress tidak terambil; sisa versi lama bisa ikut tertandai")
 print(f"INFO\tinti-wp-dicek\t-\t{len(roots)} situs WordPress, {sum(len(set(x)) for x in roots.values())} berkas inti dibandingkan")
 PYINTI
     while IFS=$'\t' read -r l k f m; do add "$l" "$k" "$f" "$m"; done < <(sort -u "$INTI" | nice -n19 ionice -c3 python3 -I "$OUTDIR/.inti.py" "$BASE/cache" "$OUTDIR")
