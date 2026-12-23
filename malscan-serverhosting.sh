@@ -17,15 +17,18 @@
 #   --tanpa-mail         jangan kirim email walau alamat default diatur di /etc/malscan-serverhosting.conf
 #   --dir <direktori>    direktori kerja laporan & karantina (default: $MALSCAN_DIR atau /root/malscan-serverhosting)
 #   --pulihkan <manifest.tsv>   kembalikan semua berkas dari satu karantina
+#   --kecualikan <berkas>...    catat sha256 berkas ke /etc/malscan-serverhosting.abaikan (salah deteksi);
+#                        berkas yang isinya berubah otomatis dipindai lagi
 #   -h, --help | -V, --version
 #
 # Tingkat: TINGGI = tanda tangan webshell/backdoor pasti (boleh dikarantina)
 #          SEDANG = mencurigakan, cek manual    INFO = jejak/sampah
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
+# Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=1.7.1
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+VERSION=1.8.0
+usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
 
@@ -33,6 +36,11 @@ BASE=${MALSCAN_DIR:-/root/malscan-serverhosting}
 USERS=(); PATHS=(); ALL=0; SINCE=""; DODB=0; DOSERVER=0; DBONLY=0; KARANTINA=0; MAILTO=""; RESTORE=""
 # alamat default: satu baris MAILTO=nama@contoh.com (dibaca sebagai teks, tidak dieksekusi)
 CONF=/etc/malscan-serverhosting.conf
+# pengecualian: satu baris per berkas "<sha256> <jalur> [# catatan]"; hanya hash yang dipakai
+ABAIKAN_F=/etc/malscan-serverhosting.abaikan
+declare -A ABAIKAN
+[ -f "$ABAIKAN_F" ] && while read -r h _; do [[ "$h" =~ ^[0-9a-f]{64}$ ]] && ABAIKAN["$h"]=1; done < "$ABAIKAN_F"
+KECUALI=()
 [ -f "$CONF" ] && MAILTO=$(sed -nE 's/^MAILTO=["'"'"']?([A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+)["'"'"']?[[:space:]]*$/\1/p' "$CONF" | head -1)
 
 while [ $# -gt 0 ]; do
@@ -49,6 +57,7 @@ while [ $# -gt 0 ]; do
     --tanpa-mail) MAILTO=""; shift;;
     --dir) need "$1" "$2"; BASE="$2"; shift 2;;
     --pulihkan) need "$1" "$2"; RESTORE="$2"; shift 2;;
+    --kecualikan) need "$1" "$2"; shift; while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do KECUALI+=("$1"); shift; done;;
     -h|--help) usage; exit 0;;
     -V|--version) echo "malscan-serverhosting $VERSION"; exit 0;;
     *) usage; die "opsi tak dikenal: $1";;
@@ -61,6 +70,18 @@ done
 TS=$(date +%Y%m%d-%H%M%S)
 OUTDIR=$BASE/scan/$TS
 QDIR=$BASE/karantina/$TS
+
+# ---------- pengecualian (salah deteksi) ----------
+if [ ${#KECUALI[@]} -gt 0 ]; then
+  for f in "${KECUALI[@]}"; do
+    [ -f "$f" ] || { echo "bukan berkas: $f"; continue; }
+    h=$(sha256sum -- "$f" | cut -d' ' -f1)
+    [ -n "${ABAIKAN[$h]}" ] && { echo "sudah dikecualikan: $f"; continue; }
+    printf '%s %s # %s\n' "$h" "$(readlink -f -- "$f" | tr -d '\n')" "$(date +%F)" >> "$ABAIKAN_F"; ABAIKAN["$h"]=1
+    echo "dikecualikan: $f"
+  done
+  chmod 600 "$ABAIKAN_F" 2>/dev/null; exit 0
+fi
 
 # ---------- pemulihan ----------
 if [ -n "$RESTORE" ]; then
@@ -148,6 +169,10 @@ PROTECT='(^|/)(wp-config\.php|index\.php|wp-load\.php|wp-settings\.php|wp-blog-h
 SIG_KOMERSIAL='Sendy\.co \| Copyright .{0,4}[0-9]{4} - All rights reserved\. Checksum: [0-9a-f]{32}|\$SISTEMIT_COM_ENC = "|pack\(.H\*., .736861706776626120746e6568716e6775727a725f'
 add() {
   local l=$1 k=$2
+  # berkas di daftar pengecualian (hash sama persis) tidak dilaporkan, hanya dihitung
+  if [ ${#ABAIKAN[@]} -gt 0 ] && [ "$l" != INFO ] && [ -f "$3" ] && [ -n "${ABAIKAN[$(sha256sum -- "$3" 2>/dev/null | cut -d' ' -f1)]}" ]; then
+    printf '%s\t%s\n' "$k" "$3" >> "$OUTDIR/diabaikan.lst"; return 0
+  fi
   if [[ $l == TINGGI && -f "$3" ]]; then
     # log CodeIgniter (logs/log-YYYY-MM-DD.php) berisi teks serangan yang tercatat, tapi tidak bisa dijalankan
     if [[ "$3" =~ /logs?/log-[0-9]{4}-[0-9]{2}-[0-9]{2}\.php$ ]] && head -c 120 "$3" | grep -q "defined('BASEPATH')"; then l=SEDANG; k=log-berisi-serangan
@@ -157,7 +182,7 @@ add() {
   printf '%s\t%s\t%s\t%s\n' "$l" "$k" "$3" "$(printf '%s' "$4" | tr '\t\n' '  ' | cut -c1-160)" >> "$REP"; }
 
 # ---------- 1. telusuri berkas (sekali jalan per target) ----------
-LIST=$OUTDIR/berkas-php.lst; TXT=$OUTDIR/.txt.lst; CUR=$OUTDIR/.kini.lst; : > "$LIST"; : > "$TXT"
+LIST=$OUTDIR/berkas-php.lst; TXT=$OUTDIR/.txt.lst; CUR=$OUTDIR/.kini.lst; INTI=$OUTDIR/.inti.lst; : > "$LIST"; : > "$TXT"; : > "$INTI"
 
 # nilai auto_prepend/append yang aktif (komentar diabaikan)
 prepend_values() {
@@ -194,6 +219,16 @@ for P in "${PATHS[@]}"; do
     -size -2G "${FINDOPT[@]}" -printf '%s\t%p\n' 2>/dev/null | grep -vE "$(printf '%s' "$PRUNE" | sed 's/\^/\\t/')" > "$CUR"
   awk -F'\t' '$1>0 && $2 ~ /\.(php|phtml|pht|php[0-9]|phar|inc|ico|suspected)$/{print $2}' "$CUR" >> "$LIST"
   awk -F'\t' '$1>0 && $1<524288 && $2 ~ /\.txt$/{print $2}' "$CUR" >> "$TXT"
+  # kandidat berkas inti WordPress (dibandingkan dengan checksum resmi di langkah 2b)
+  awk -F'\t' '$2 ~ /\/wp-(admin|includes)\/.*\.(php|phtml|pht)$/ || $2 ~ /\/(wp-[a-z-]+|xmlrpc|index)\.php$/{print $2}' "$CUR" | grep -v '/wp-content/' >> "$INTI"
+
+  # plugin yang dikenal dipasang peretas, dan banyak file manager sekaligus dalam satu situs (selalu dicek, tidak mengikuti --since)
+  find "$P" -mindepth 1 -maxdepth 5 -type d -path '*/wp-content/plugins' 2>/dev/null | grep -vE "$PRUNE" | while IFS= read -r pd; do
+    ls -1 "$pd" 2>/dev/null | grep -xiE 'ioxi|zeddnin|kicau-mania|wp-compat|plugin-premium|master-guardian|seo-manage' | while IFS= read -r x; do
+      add SEDANG plugin-dikenal-peretas "$pd/$x" "nama plugin yang pernah dipasang peretas, cek isinya"; done
+    fm=$(ls -1 "$pd" 2>/dev/null | grep -iE 'file-?manager|filester|wpide|fileorganizer|file-?browser|wp-file' | tr '\n' ' ')
+    [ "$(wc -w <<< "$fm")" -ge 3 ] && add SEDANG banyak-file-manager "$pd" "$fm(peretas sering memasang beberapa file manager sekaligus)"
+  done
 
   # ransomware: berkas yang sudah terenkripsi (dihitung per ekstensi) dan catatan tebusan
   awk -F'\t' '{print $2}' "$CUR" | grep -aiE "\.($RW_EXT)$" | grep -viE '(/vendor/|/node_modules/|/\.git/|composer\.lock$|package-lock|yarn\.lock|\.(js|css|php)\.(enc|lock)$)' \
@@ -335,6 +370,83 @@ while IFS= read -r -d '' f && IFS= read -r m; do
 done < <(cocok "$SIG_TINGGI" "$TXT")
 rm -f "$CUR" "$TXT"
 
+# ---------- 2b. integritas inti WordPress (checksum resmi api.wordpress.org) ----------
+if [ $DBONLY -eq 0 ] && [ -s "$INTI" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    mkdir -p "$BASE/cache"
+    cat > "$OUTDIR/.inti.py" <<'PYINTI'
+import sys, os, re, json, hashlib, urllib.request
+cache, outdir = sys.argv[1], sys.argv[2]
+roots = {}
+for f in sys.stdin.read().split("\n"):
+    if not f: continue
+    m = re.match(r"^(.*?)/wp-(admin|includes)/", f)
+    if m: r = m.group(1)
+    else:
+        r, b = os.path.split(f)
+        if not re.match(r"^(wp-[a-z-]+|xmlrpc|index)\.php$", b): continue
+    if os.path.isfile(r + "/wp-includes/version.php"): roots.setdefault(r, []).append(f)
+def ambil(v, loc):
+    c = f"{cache}/checksum-{v}-{loc}.json"
+    if os.path.isfile(c):
+        try: return json.load(open(c))
+        except Exception: pass
+    for _ in range(2):
+        try:
+            d = json.load(urllib.request.urlopen(f"https://api.wordpress.org/core/checksums/1.0/?version={v}&locale={loc}", timeout=25)).get("checksums")
+            if isinstance(d, dict) and d.get("wp-includes/version.php"):
+                json.dump(d, open(c, "w")); return d
+            return None
+        except Exception: pass
+    return None
+BAHAYA = re.compile(rb"eval\s*\(|assert\s*\(|base64_decode|gzinflate|gzuncompress|str_rot13|\$_(POST|GET|REQUEST|COOKIE|FILES)|file_put_contents|move_uploaded_file|shell_exec|passthru|proc_open|DB_PASSWORD|wp_set_auth_cookie|create_function|\\x[0-9a-fA-F]{2}\\x[0-9a-fA-F]{2}")
+gagal = []
+for r, fs in sorted(roots.items()):
+    try: t = open(r + "/wp-includes/version.php", errors="replace").read()
+    except OSError: continue
+    v = re.search(r"\$wp_version\s*=\s*'([0-9][0-9a-zA-Z.-]*)'", t); loc = re.search(r"\$wp_local_package\s*=\s*'([A-Za-z_]+)'", t)
+    if not v: gagal.append(r); continue
+    cs = (ambil(v.group(1), loc.group(1)) if loc else None) or ambil(v.group(1), "en_US")
+    if not cs: gagal.append(f"{r} ({v.group(1)})"); continue
+    beda, asing = [], []
+    for f in sorted(set(fs)):
+        rel = f[len(r) + 1:]
+        if rel in cs:
+            try: h = hashlib.md5(open(f, "rb").read()).hexdigest()
+            except OSError: continue
+            if h != cs[rel]: beda.append(f)
+        elif rel not in ("wp-config.php",) and not rel.startswith("wp-content/"):
+            asing.append(f)
+    if len(beda) > 20:
+        lst = f"{outdir}/inti-diubah-{len(roots)}-{abs(hash(r))}.lst"; open(lst, "w").write("\n".join(beda) + "\n")
+        print(f"MANUAL\tinti-wp-diubah\t{r}\t{len(beda)} berkas inti WordPress {v.group(1)} berbeda dari aslinya (ditimpa/versi campur) → {lst}")
+    else:
+        for f in beda: print(f"MANUAL\tinti-wp-diubah\t{f}\tberbeda dari WordPress {v.group(1)} resmi; ganti dengan berkas asli (jangan dihapus)")
+    kosong = []
+    for f in asing:
+        try:
+            if os.path.getsize(f) == 0: kosong.append(f); continue
+            isi = open(f, "rb").read(300000)
+        except OSError: continue
+        m = BAHAYA.search(isi)
+        if m: print(f"MANUAL\tinti-wp-berkas-asing-berbahaya\t{f}\tPHP asing di folder inti WordPress {v.group(1)} berisi {m.group(0).decode(errors='replace')[:30]}; hampir pasti backdoor/salinan wp-config")
+        else: print(f"SEDANG\tinti-wp-berkas-asing\t{f}\tbukan bagian WordPress {v.group(1)} resmi ({os.path.getsize(f)} byte)")
+    if kosong:
+        lst = f"{outdir}/inti-asing-0byte.lst"; open(lst, "a").write("\n".join(kosong) + "\n")
+        print(f"INFO\tinti-wp-asing-0-byte\t{r}\t{len(kosong)} PHP 0 byte bernama asing di folder inti (sisa webshell yang dinetralkan) → {lst}")
+if gagal:
+    open(f"{outdir}/inti-tidak-dicek.lst", "w").write("\n".join(gagal) + "\n")
+    print(f"INFO\tinti-wp-tidak-dicek\t-\t{len(gagal)} situs: checksum resmi tidak terambil → {outdir}/inti-tidak-dicek.lst")
+print(f"INFO\tinti-wp-dicek\t-\t{len(roots)} situs WordPress, {sum(len(set(x)) for x in roots.values())} berkas inti dibandingkan")
+PYINTI
+    while IFS=$'\t' read -r l k f m; do add "$l" "$k" "$f" "$m"; done < <(sort -u "$INTI" | nice -n19 ionice -c3 python3 -I "$OUTDIR/.inti.py" "$BASE/cache" "$OUTDIR")
+    rm -f "$OUTDIR/.inti.py"
+  else
+    add INFO inti-wp-tidak-dicek "-" "python3 tidak ada, integritas inti WordPress tidak dicek"
+  fi
+fi
+rm -f "$INTI"
+
 # ---------- akses cPanel yang tertinggal (hanya laporan) ----------
 # password baru tidak mematikan token API dan akun FTP tambahan, jadi keduanya dilaporkan terpisah
 if [ $CPANEL -eq 1 ] && [ ${#USERS[@]} -gt 0 ] && [ $DBONLY -eq 0 ]; then
@@ -373,6 +485,9 @@ if [ $DODB -eq 1 ]; then
       [ "${j:-0}" -gt 0 ] && add SEDANG db-pos-judol "$W" "$DB: $j pos"
       a=$(q "select group_concat(u.user_login,'(',date(u.user_registered),')') from \`${PF}users\` u join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' and m.meta_value like '%administrator%' where u.user_registered > now() - interval 30 day")
       [ -n "$a" ] && [ "$a" != NULL ] && add SEDANG db-admin-baru "$W" "$DB: $a"
+      # pos uji coba peretas (judul acak hex atau test+angka) — tanda akun admin sudah dipakai orang lain
+      tu=$(q "select group_concat(concat(ID,':',left(post_title,20))) from \`${PF}posts\` where post_type in ('post','page') and post_status<>'trash' and (post_title regexp '^0x[0-9a-f]{8}\$' or post_title regexp '^test[0-9]{4,}\$' or post_title regexp '^(test123123|asdasd|tes tes)\$')")
+      [ -n "$tu" ] && [ "$tu" != NULL ] && add SEDANG db-pos-uji-peretas "$W" "$DB: pos uji coba khas peretas: $tu; cek siapa pembuatnya"
       o=$(q "select group_concat(option_name) from \`${PF}options\` where option_name not like '%transient%' and option_value regexp 'eval\\\\(|base64_decode\\\\(|<script[^>]+src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|String\\\\.fromCharCode\\\\(|content-slot-[0-9]+|z-index: ?-9999; ?opacity: ?0|left: ?-[0-9]{4,}px;?.{1,2}><p>|kinroyal'")
       [ -n "$o" ] && [ "$o" != NULL ] && add SEDANG db-opsi-mencurigakan "$W" "$DB: $o"
       b=$(q "select group_concat(option_name) from \`${PF}options\` where option_value like 'PD9waH%'")
@@ -550,6 +665,7 @@ if [ $KARANTINA -eq 1 ]; then
 fi
 
 # ---------- ringkasan ----------
+[ -s "$OUTDIR/diabaikan.lst" ] && add INFO dikecualikan "-" "$(sort -u "$OUTDIR/diabaikan.lst" | wc -l) temuan dilewati karena hash-nya ada di $ABAIKAN_F → $OUTDIR/diabaikan.lst"
 SUM=$OUTDIR/ringkasan.txt
 {
   echo "malscan-serverhosting $TS — $TARGET"

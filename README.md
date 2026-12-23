@@ -37,6 +37,9 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
   - **akun peretas**: nama khas peretas, akun tanpa peran yang masih punya application password, dan daftar akun tanpa peran (akun yang hanya diturunkan perannya tetap bisa login);
   - sisa kategori/tag judi, pendaftaran user yang terbuka (MANUAL kalau peran default-nya administrator/editor), dan application password beserta pemiliknya.
 - Sejak v1.7.1: application password tanaman peretas (nama khas seperti `auto-bootstrap`, `sentinel`, `content-sync`, `PBN Automation`) dilaporkan MANUAL `db-app-password-peretas`; akun peretas berulang (`jonggo`, `sisca`, `kaysan`, `content_operator`) masuk daftar akun peretas. Application password tetap bisa dipakai lewat REST walau password akun sudah diganti, jadi buang application password + `session_tokens`-nya.
+- Sejak v1.8.0: **integritas inti WordPress**. Berkas di `wp-admin/`, `wp-includes/` dan `wp-*.php` di root dibandingkan dengan checksum resmi `api.wordpress.org` sesuai versi dan bahasa situs (di-cache di `<dir>/cache/`). Berkas inti yang diubah → MANUAL `inti-wp-diubah` (ganti dengan berkas asli, jangan dihapus); PHP asing di folder inti yang berisi kode berbahaya atau salinan `wp-config` → MANUAL `inti-wp-berkas-asing-berbahaya`; PHP asing lain → SEDANG; PHP asing 0 byte diringkas per situs (INFO). Mengikuti `--since` (yang dicek hanya berkas yang berubah), jadi pindai penuh berkala tetap disarankan.
+- Sejak v1.8.0: plugin yang dikenal dipasang peretas, banyak plugin file manager sekaligus dalam satu situs, dan pos uji coba khas peretas (judul `0x` + 8 hex, `test` + angka) di database.
+- Sejak v1.8.0: **pengecualian salah deteksi berbasis hash**: `--kecualikan <berkas>...` mencatat sha256 berkas ke `/etc/malscan-serverhosting.abaikan`. Yang dilewati hanya berkas dengan isi persis sama; begitu isinya berubah, berkas dipindai lagi. Jumlah yang dilewati tetap tercatat di ringkasan (INFO `dikecualikan`).
 - `--server` (sejak v1.7.0): cek tingkat server, **hanya laporan**, bisa dijalankan sendiri tanpa target akun:
   - program yang jalan dari `/tmp`, `/dev/shm` atau berkas yang sudah dihapus, miner kripto/backdoor dikenal (nama persis, jadi thread kernel `kdevtmpfs` tidak ikut), proses akun non-PHP yang lama memakan CPU tinggi;
   - cron akun yang menarik lalu menjalankan skrip (`curl|sh`, `base64 -d`, `python -c`, `/dev/tcp`, berkas di `/tmp`). Cron aplikasi yang hanya memanggil URL tidak dilaporkan;
@@ -53,7 +56,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 
 - Linux, Bash ≥ 4, GNU coreutils/findutils/grep (dengan `-P`), `curl`
 - Dijalankan sebagai **root**
-- Opsional: cPanel (untuk `-u`/`-a`, pemetaan docroot), klien `mariadb`/`mysql` (untuk `--db`, memakai kredensial root dari `~/.my.cnf`), `mail` (untuk `--mail`)
+- Opsional: `python3` + akses ke `api.wordpress.org` (cek integritas inti WordPress), cPanel (untuk `-u`/`-a`, pemetaan docroot), klien `mariadb`/`mysql` (untuk `--db`, memakai kredensial root dari `~/.my.cnf`), `mail` (untuk `--mail`)
 
 ## Pemasangan
 
@@ -94,6 +97,7 @@ malscan-serverhosting -a --mail admin@example.com
 | `--tanpa-mail` | jangan kirim email walau alamat default diatur |
 | `--dir <dir>` | direktori kerja (default `$MALSCAN_DIR` atau `/root/malscan-serverhosting`) |
 | `--pulihkan <manifest.tsv>` | kembalikan berkas dari karantina |
+| `--kecualikan <berkas>...` | catat hash berkas salah deteksi ke `/etc/malscan-serverhosting.abaikan` |
 
 Supaya setiap scan otomatis mengirim ringkasan, isi `/etc/malscan-serverhosting.conf` dengan satu baris `MAILTO=nama@contoh.com`.
 
