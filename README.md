@@ -208,3 +208,4 @@ Temu webshell atau pola spam baru? Silakan buka *issue* atau *pull request* beri
 ## Lisensi
 
 MIT. Lihat [LICENSE](LICENSE).
+- Sejak v2.0.0: halaman judi statis (HTML/PHP/txt di luar database WordPress) selalu dicek di semua situs. Halaman depan situs yang seluruhnya judi dilaporkan MANUAL `situs-judol` plus ringkasan `akun-situs-judol` (saran: suspend akun); halaman/daftar kata judi titipan di situs lain dilaporkan TINGGI `halaman-judol` (boleh dikarantina). Akun yang sudah disuspend dilewati, daftar kata dalam kode (filter/pemindai keamanan) tidak dihitung.

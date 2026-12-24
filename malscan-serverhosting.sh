@@ -21,13 +21,13 @@
 #                        berkas yang isinya berubah otomatis dipindai lagi
 #   -h, --help | -V, --version
 #
-# Tingkat: TINGGI = tanda tangan webshell/backdoor pasti (boleh dikarantina)
+# Tingkat: TINGGI = tanda tangan webshell/backdoor pasti, atau halaman judi titipan (boleh dikarantina)
 #          SEDANG = mencurigakan, cek manual    INFO = jejak/sampah
 # Berkas terlindung (wp-config.php, index.php, functions.php, .htaccess, core wp-admin/wp-includes)
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=1.9.1
+VERSION=2.0.0
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -213,6 +213,22 @@ host_sendiri() {
   return 1
 }
 
+# istilah judi untuk halaman statis: dihitung per istilah berbeda (spasi diabaikan), halaman judi bila >=3 istilah dan >=5 kemunculan
+JUDOL_KATA='slot ?(gacor|online|resmi|thailand|terpercaya|deposit|dana|pulsa|demo|88|777|303|zeus)|situs ?(slot|toto|judi|togel)|daftar ?slot|akun ?(pro|demo|vip) ?slot|agen ?(slot|togel|judi|bola|casino)|bandar ?(slot|togel|bola|judi|qq|casino)|gacor|maxwin|max ?win|scatter ?hitam|togel|toto|toto ?(macau|4d|sgp|hk|slot)|bo ?togel|prediksi ?(togel|hk|sgp|sdy|macau)|keluaran ?(hk|sgp|sdy|macau)|live ?draw|judi ?(online|bola|slot|kartu)|judi|sbobet|mix ?parlay|parlay|casino ?online|live ?casino|rtp ?(live|slot)|rtp|pola ?(gacor|slot)|bocoran ?(slot|admin|rtp)|pragmatic ?play|gates ?of ?olympus|mahjong ?ways|starlight ?princess|sweet ?bonanza|deposit ?(dana|pulsa|ovo|gopay)|tanpa ?potongan|bonus ?new ?member|link ?alternatif|anti ?rungkad|jp ?paus|slot'
+# lokasi yang tidak dicek untuk halaman judi: inti WP, cache halaman, statistik web, cadangan
+JUDOL_LEWAT='/wp-(admin|includes)/|/wp-content/(cache|litespeed|et-cache|wflogs|updraft|ai1wm-backups|backups?-[a-z]+)/|/(cache|\.cache)/|/storage/framework/|/vendor/|/\.git/|/(webalizer|awstats|analog|stats)/|^/home[^/]*/[^/]+/tmp/|/error_log$|/readme\.txt$|/license\.txt$'
+# docroot → nama domain (cPanel: /etc/userdatadomains, DirectAdmin: /home/<user>/domains/<domain>/public_html)
+declare -A JUDOL_DR
+if [ -f /etc/userdatadomains ]; then
+  while IFS= read -r line; do d=${line%%:*}; r=$(awk -F'==' '{print $5}' <<< "${line#*: }"); [ -n "$r" ] && [ -z "${JUDOL_DR[$r]}" ] && JUDOL_DR["$r"]=$d; done < /etc/userdatadomains
+fi
+# akun yang sudah disuspend dilewati (sudah ditindak)
+declare -A JUDOL_SUSP
+for x in /var/cpanel/suspended/*; do [ -f "$x" ] && JUDOL_SUSP["${x##*/}"]=1; done
+for x in /usr/local/directadmin/data/users/*/user.conf; do grep -qx 'suspended=yes' "$x" 2>/dev/null && { y=${x%/user.conf}; JUDOL_SUSP["${y##*/}"]=1; }; done
+for r in /home*/*/domains/*/public_html; do [ -d "$r" ] && { d=${r%/public_html}; JUDOL_DR["$r"]=${d##*/}; }; done
+for r in /home*/*/public_html; do [ -d "$r" ] && [ -z "${JUDOL_DR[$r]}" ] && JUDOL_DR["$r"]="(situs utama $(stat -c %U "$r"))"; done
+
 for P in "${PATHS[@]}"; do
   [ $DBONLY -eq 1 ] && break
   nice -n19 ionice -c3 find "$P" -xdev -type f \( -name '*.php' -o -name '*.phtml' -o -name '*.php[0-9]' -o -name '*.phar' -o -name '*.inc' -o -name '*.ico' \
@@ -306,7 +322,35 @@ for P in "${PATHS[@]}"; do
     own=$(stat -c %U "$f")
     grep -aiE '^\s*Sitemap:' "$f" | grep -aoiE 'https?://[^/[:space:]]+' | tr 'A-Z' 'a-z' | sed -E 's#^https?://(www\.)?##; s/:[0-9]+$//' | sort -u \
       | while IFS= read -r h; do host_sendiri "$h" "$own" "$f" || add SEDANG robots-sitemap-asing "$f" "$h"; done; done
+
+  # halaman judi statis (HTML/PHP/txt di luar database): selalu dicek semua, tidak mengikuti --since.
+  # PHP plugin/tema hanya yang berubah (ikut --since) supaya cepat; inti wp-admin/wp-includes dicek lewat checksum.
+  { nice -n19 ionice -c3 find "$P" -xdev -type f \( -iname '*.htm' -o -iname '*.html' -o -iname '*.shtml' -o -iname '*.xhtml' -o -iname '*.php' -o -iname '*.txt' -o -iname '*.asp' -o -iname '*.aspx' \) -size -8M 2>/dev/null \
+      | grep -vE "$PRUNE" | grep -vE "$JUDOL_LEWAT" | grep -vE '/wp-content/(plugins|themes|mu-plugins)/'
+    awk -F'\t' '$1>0 && $2 ~ /\/wp-content\/(plugins|themes|mu-plugins)\/.*\.(php|html?)$/{print $2}' "$CUR" | grep -vE "$JUDOL_LEWAT"; } | sort -u \
+    | tr '\n' '\0' | LC_ALL=C nice -n19 xargs -0 -r -P2 -n300 grep -laiwE -e "$JUDOL_KATA" -- 2>/dev/null | while IFS= read -r f; do
+      o=$(stat -c %U "$f" 2>/dev/null); [ -n "${JUDOL_SUSP[$o]}" ] && continue
+      t=$(LC_ALL=C grep -oaiwE -e "$JUDOL_KATA" -- "$f" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d ' ' | sort | uniq -c | sort -rn)
+      nk=$(wc -l <<< "$t"); nt=$(awk '{s+=$1} END{print s+0}' <<< "$t")
+      [ "$nk" -ge 3 ] && [ "$nt" -ge 5 ] || continue
+      # daftar kata judi di dalam kode (filter komentar/pemindai keamanan): istilah dalam tanda kutip → bukan halaman judi
+      [ "$(LC_ALL=C grep -oaiE "['\"](slot|togel|gacor|judi|sbobet|casino|kasino|maxwin|toto|parlay|scatter)['\"]" -- "$f" | wc -l)" -ge 2 ] && continue
+      ist=$(awk '{printf "%s%s(%d)", (NR>1?",":""), $2, $1}' <<< "$t" | cut -c1-90)
+      jd=$(LC_ALL=C grep -oaiE -m1 '<title[^>]*>[^<]{0,80}' -- "$f" | sed 's/<title[^>]*>//' | tr -s ' \t\r' ' ')
+      dr=${f%/*}; b=${f##*/}
+      if [ -n "${JUDOL_DR[$dr]}" ] && [[ "$b" =~ ^(index|default|home|main)\.[A-Za-z]+$ ]]; then
+        printf '%s\t%s\n' "$o" "${JUDOL_DR[$dr]}" >> "$OUTDIR/.situs-judol.lst"
+        add MANUAL situs-judol "$f" "halaman depan ${JUDOL_DR[$dr]} = situs judi (akun $o): $nk istilah $ist | ${jd:-tanpa judul}; suspend akunnya"
+      else
+        add TINGGI halaman-judol "$f" "$nk istilah judi $ist | ${jd:-tanpa judul}"
+      fi
+    done
 done
+if [ -s "$OUTDIR/.situs-judol.lst" ]; then
+  sort -u "$OUTDIR/.situs-judol.lst" | awk -F'\t' '{n[$1]++; d[$1]=d[$1]" "$2} END{for(u in n) print u"\t"n[u]"\t"d[u]}' | while IFS=$'\t' read -r u n d; do
+    add MANUAL akun-situs-judol "$u" "$n situs judi di akun ini:$(cut -c1-140 <<< "$d") → suspend akun"; done
+  rm -f "$OUTDIR/.situs-judol.lst"
+fi
 [ $DBONLY -eq 1 ] && echo "-- hanya database, berkas tidak dipindai" || echo "-- berkas diperiksa: $(wc -l < "$LIST") PHP, $(wc -l < "$TXT") txt"
 
 # ---------- 2. tanda tangan ----------
