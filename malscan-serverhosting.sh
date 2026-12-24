@@ -27,7 +27,7 @@
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=1.9.0
+VERSION=1.9.1
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -657,7 +657,7 @@ PYJUDOL
       esac
       # nama akun yang dipakai peretas (dari razia Desember 2026), apa pun perannya
       # nama acak (admin_ + 8 hex, atau admin_ + angka-huruf acak 10), nama tiruan, atau email palsu (domain situs + .com, @www., @wordpress.org)
-      ph=$(q "select group_concat(user_login) from \`${PF}users\` where binary user_login regexp '^(admin_[0-9a-f]{8}|admin_[0-9][0-9a-z]{9}|adminbockup|admlnlx|backupsystems|administrator1|heker[a-z0-9]*|hacker[a-z0-9]*|jonggo|sisca|kaysan|content_operator)\$' or user_email regexp '@www\\.|\\.(co|sch|ac|or|go|my|web|biz|ponpes|desa)\\.id\\.com\$|@wordpress\\.org\$'")
+      ph=$(q "select group_concat(user_login) from \`${PF}users\` where binary user_login regexp '^(admin_[0-9a-f]{8}|admin_[0-9][0-9a-z]{9}|adminbockup|admlnlx|backupsystems|administrator1|heker[a-z0-9]*|hacker[a-z0-9]*|jonggo|content_operator)\$' or binary user_login regexp '^(sisca|kaysan)\$' and ID in (select user_id from \`${PF}usermeta\` where meta_key='${PF}capabilities' and meta_value like '%administrator%') or user_email regexp '@www\\.|\\.(co|sch|ac|or|go|my|web|biz|ponpes|desa)\\.id\\.com\$|@wordpress\\.org\$'")
       [ -n "$ph" ] && [ "$ph" != NULL ] && add MANUAL db-user-peretas "$W" "$DB: akun khas peretas (nama acak/tiruan atau email palsu): $ph; hapus akunnya (bukan cuma turunkan peran), ganti salt"
       # akun tanpa peran yang masih punya application password: masih bisa masuk lewat REST
       pa=$(q "select group_concat(u.user_login) from \`${PF}users\` u join \`${PF}usermeta\` a on a.user_id=u.ID and a.meta_key='_application_passwords' and length(a.meta_value)>10 left join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' where m.meta_value is null or m.meta_value in ('','a:0:{}')")
