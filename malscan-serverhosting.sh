@@ -27,7 +27,7 @@
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=1.8.1
+VERSION=1.9.0
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -134,6 +134,8 @@ SIG_TINGGI+='|panel287\.com|cGFuZWwyODcuY29t|aGFja2xpbms|class WP_System_Cache_[
 SIG_TINGGI+='|WPSM_Bridge_Plugin|wpsm_service_(connection|audit|guard)|WPSM_GUARD_OFF|wpsm-guard-off\.flag'
 # Ransomware PHP: teks tebusan atau nama alat yang jelas
 SIG_TINGGI+='|[Rr]ansomware [Bb]y [A-Za-z0-9]|RANSOMWARE BY [A-Z0-9]'
+# pemuat gzdecode tersamar (nama fungsi dirangkai chr()) yang membaca muatan gzip dari berkas .html/.rar; webshell berkedok header PNG; pengelola berkas "bypass 403"; include compress.zlib://*.gz
+SIG_TINGGI+='|chr\(103\)\.chr\(122\)\.chr\(100\)\.chr\(101\)|strstr\(file_get_contents\([^)]{1,80}\), ?"\\x1f\\x8b"\)|PROFESSIONAL SAFE FAKE PNG HEADER|FILE MANAGER - BYPASS 403|compress\.zlib://. ?\. ?.[A-Za-z0-9_-]{1,20}\.gz'
 # SEDANG: perlu dilihat manusia
 SIG_SEDANG='\$_(GET|POST|REQUEST|COOKIE)\[.k.\] ?[!=]==? ?(.[^=;)]{4,40}.\)|\$[A-Za-z_]+\))|array\( ?.(shell_exec|system|exec|passthru). ?, ?.(shell_exec|system|exec|passthru). ?,|array_column\(\$_FILES|function_exists\(.(system|passthru|shell_exec).\)\)\s*\{?\s*(echo )?(system|passthru|shell_exec)\(\$|goto [A-Za-z0-9]{5};|create_function\(|preg_replace\(\s*["'"'"']/[^/]*/e["'"'"']|move_uploaded_file\(\$_FILES\[[^]]+\]\[.tmp_name.\], ?\$_FILES|base64_decode\(\s*\$_(POST|GET|REQUEST|COOKIE)|str_rot13\(base64|\\x65\\x76\\x61\\x6c|slot gacor|situs (judi|slot|togel)|\bmaxwin\b|kinroyal|file_put_contents\([^;]{0,80}\$_(POST|GET|REQUEST)'
 SIG_SEDANG+='|openssl_encrypt\(|mcrypt_encrypt\(|[Yy]our (personal )?files (have been|are|were) (encrypted|locked)|YOUR (PERSONAL )?FILES (HAVE BEEN|ARE|WERE) (ENCRYPTED|LOCKED)|[Ff]ile anda telah (di)?enkripsi'
@@ -518,6 +520,75 @@ if [ $DODB -eq 1 ]; then
   # pola regexp SQL: <script>; | xdav_tracker | ['\x61\x74\x6f\x62'] (atob tersamar) | fromCharCode((1+2) | "script"/"https" dalam kode angka | domain pemuat
   SIG_DB='<script>;|<script>function xdav_tracker|x61.{1,2}x74.{1,2}x6f.{1,2}x62|fromCharCode[(][(][0-9]+[+][0-9]|fromCharCode[(]115,99,114,105,112,116[)]|fromCharCode[(]104,116,116,112,115,58|interseq[.]at/|latoem[.]biz/|renotad[.]com/|collectfasttracks[.]com|startservicefounds[.]com'
   DBOK=$OUTDIR/db-diperiksa.lst; DBERR=$OUTDIR/db-gagal.lst; : > "$DBOK"; : > "$DBERR"
+  # pos berbau judi dipilah: JUDOL (spam/promosi, hapus), BERITA (berita/edukasi), BUKAN (salah tangkap, mis. Bandar Lampung); rincian per pos di judol.tsv
+  JUDOLPY=""; command -v python3 >/dev/null && { JUDOLPY=$OUTDIR/.judol.py; cat > "$JUDOLPY" <<'PYJUDOL'
+import re, sys, subprocess, base64, collections
+# klasifikasi pos berbau judi: JUDOL (spam/promosi), BERITA (berita/edukasi), BUKAN (salah tangkap)
+FP = re.compile(r"bandar (lampung|seri|udara|baru|jaya|sakti)|bandara|syahbandar|pelabuhan|\btotok\w*|\btoto (invitation|wolff|santoso|suwarto)|\bresti toto|death'?s roulette|\bto·|\bban·dar|kbbi|(biar|bikin|lebih|agar|supaya|makin) gacor|(burung|kenari|ciblek|murai|kicau|lovebird|perkutut)\b[^.]{0,60}gacor", re.I)
+CORE = re.compile(r"\b(judi|judol|perjudian|slots?|casino\w*|kasino\w*|kasyn\w*|cassino|togel|toto(4d|macau)?|poker\w*|betting|bets?|bovada|gambl\w*|blackjack|roulette|baccarat|sportsbook|bookmaker|taruhan|jackpot|apuestas|joker123|bandarq|sbobet|pragmatic\w*|olxtoto|cuan128|bola88|poker88|we88|mostbet|most bet|domino ?qq|qq\w*|spin|rtp|penjudi|berjudi|pkv|shio|syair|togog|pokies|bettors?|wager\w*|sportsbetting|jogo|gacor|maxwin|freebet|domino\w*|slot\d+|link alternatif|bonus deposit|tanpa deposit|deposit (via|pulsa)|kronors?|spel\w*|wildz|conquestador)\b", re.I)
+INDO = re.compile(r"\b(yang|dan|di|ke|dari|untuk|dengan|ini|itu|cara|apa|kenapa|mengapa|bisa|sudah|tidak|tempat|harga|jasa)\b", re.I)
+ENG = re.compile(r"\b(the|and|of|with|you|are|is|on-line|online|games?|machines?|people|which|that)\b", re.I)
+PROMO = re.compile(r"\b(situs|agen|bandar(q| togel| judi)|terbaik|terpercaya|resmi|cara (main|bermain|daftar|menang)|panduan|tips|trik|strategi|rekomendasi|menguntungkan|menyenangkan|sensasi|nikmati|keuntungan|bermain|main|daftar|login|link|gacor|maxwin|bonus|deposit|room|turnamen|duit|uang asli|original|rahasia|menang|kemenangan|populer|tersedia|game|permainan|olahraga)\b", re.I)
+NEWS = re.compile(r"\b(polisi|polres|polda|polsek|kapolres|kapolda|ditangkap|tangkap|tersangka|diamankan|razia|satgas|berantas|memerangi|perangi|bahaya|dampak|korban|kecanduan|ketagihan|komdigi|kominfo|blokir|diblokir|haram|mui|ojk|ppatk|pengadilan|vonis|divonis|sidang|pidana|uu|ite|hukum|curi|mencuri|gelapkan|hancurkan|geram|pelajar|siswa|warga|pria|wanita|emak|ibu|ayah|suami|istri|bunuh|cerai|utang|pinjol|hati-hati|waspada|dikenakan|diretas|berkedok|terselubung|candu|bui|mitos|fakta|grebek|mafia|cegah|pencegahan|sosialisasi|edukasi|imbau|larang|jauhi|rehabilitasi|ungkap|bongkar|gerebek|digerebek|asn|pns|tni|pejabat|kades|bupati|presiden|menteri|dpr|dprd|polri|kejari|kejaksaan|pemerintah|pemkab|pemprov|provinsi|kabupaten|dikuasai|berubah jadi|marak|merajalela|ancaman|diam-diam|diam - diam|bos|pelarian|mafia|beroperasi|kasus)\b", re.I)
+STRONG = re.compile(r"\b(polisi|polres|polda|polsek|kapolres|kapolda|bareskrim|ditangkap|tersangka|diamankan|satgas|kominfo|komdigi|pengadilan|vonis|divonis|pidana|bupati|menteri|presiden|mui|ojk|ppatk|warga|pelajar|emak|pria|wanita|uu ite|curi|gelapkan|gerebek|digerebek|memerangi|berantas)\b", re.I)
+TIPS = re.compile(r"\b(cara|tips|trik|rumus|kode|syair|prediksi|panduan|mengenal|pelajari|bonanza)\b", re.I)
+MEREK = re.compile(r"\b(cuan128|olxtoto|joker123|bandarq|bola88|poker88|pragmatic4d|we88|mostbet|sbobet)\b", re.I)
+JUDIDOM = re.compile(r"(slot|toto|gacor|bet|casino|kasino|togel|judi|poker|maxwin|spin|rtp|4d|303|777|88|qq|domino|sbo)", re.I)
+
+def klas(title, teks, doms):
+    t = FP.sub(" ", title + " " + teks); ti = FP.sub(" ", title)
+    ct, ca = CORE.search(ti), CORE.search(t)
+    if "·" in teks[:80]: return "BUKAN", "kamus"
+    if not ca: return "BUKAN", "kata pemicu salah tangkap"
+    jd = [d for d in doms if JUDIDOM.search(d)]
+    if jd and not STRONG.search(t): return "JUDOL", "link ke situs judi " + jd[0]
+    if ct and NEWS.search(title) and not jd: return "BERITA", "judul berita"
+    if (ct and not INDO.search(title) and not STRONG.search(t) and len(INDO.findall(teks[:400])) < 4) or (len(ENG.findall(teks)) >= 3 and not INDO.search(title + " " + teks[:120])):
+        return "JUDOL", "artikel judi bahasa asing"
+    if ct and TIPS.search(title) and not STRONG.search(t): return "JUDOL", "tips/cara main judi"
+    if NEWS.search(t) and not re.search(r"\b(situs|agen|daftar|login|gacor|maxwin|bonus|deposit)\b", ti, re.I): return "BERITA", "berita/edukasi"
+    if ct and PROMO.search(title): return "JUDOL", "judul promosi judi"
+    if MEREK.search(t): return "JUDOL", "merek situs judi"
+    return "CEK", "tidak jelas"
+
+def situs(pos):
+    # pos: list [id, title, teks, label, alasan]; situs yang mayoritas judol: sisa CEK/BERITA lemah ikut judol
+    c = collections.Counter(p[3] for p in pos)
+    if c["JUDOL"] >= 5 and c["JUDOL"] >= 3 * c["BERITA"]:
+        for p in pos:
+            if p[3] == "CEK" or (p[3] == "BERITA" and not STRONG.search(FP.sub(" ", p[1] + " " + p[2]))):
+                p[3], p[4] = "JUDOL", "situs mayoritas judol"
+    return pos
+
+if __name__ == "__main__":
+    # mode malscan: judol.py <mariadb> <db> <prefix> <berkas-daftar>; cetak "JUDOL BERITA BUKAN CEK id,id,..."
+    MY, DB, PF, OUT = sys.argv[1:5]
+    RX = r"(slot|gacor|toto|judi|casino|kasino|togel|maxwin|poker|zeus|olympus|blackjack|roulette|baccarat|sportsbook|betting|taruhan|bandar)"
+    RXC = r"(slot gacor|situs toto|togel online|maxwin|judi online|link alternatif|rtp live|bonus new member|casino online|online casino)"
+    sql = f"""select ID,replace(to_base64(left(post_title,200)),char(10),''),replace(to_base64(left(post_content,20000)),char(10),''),
+      (select option_value from `{PF}options` where option_name='home') from `{PF}posts`
+      where post_type in ('post','page') and post_status in ('publish','future','draft','private')
+      and (lower(post_title) rlike '{RX}' or lower(post_content) rlike '{RXC}') limit 20000"""
+    r = subprocess.run([MY, "-N", "-B", "--raw", f"--database={DB}", "-e", sql], capture_output=True, text=True, timeout=300)
+    pos = []
+    for l in r.stdout.splitlines():
+        f = l.split("\t")
+        if len(f) < 4: continue
+        try: title = base64.b64decode(f[1]).decode("utf-8", "replace"); body = base64.b64decode(f[2]).decode("utf-8", "replace")
+        except Exception: continue
+        host = re.sub(r"^https?://(www\.)?", "", f[3]).split("/")[0].lower()
+        doms = sorted({d.lower().removeprefix("www.") for d in re.findall(r"href=[\"']https?://([A-Za-z0-9.-]+)", body)} - {host})
+        teks = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        k, a = klas(title, teks, doms); pos.append([f[0], title, teks[:3000], k, a])
+    situs(pos)
+    c = collections.Counter(p[3] for p in pos)
+    if pos:
+        with open(OUT, "a") as o:
+            for p in pos:
+                if p[3] != "BUKAN": o.write("\t".join([DB, p[0], p[3], p[4], p[1].replace("\t", " ").replace("\n", " ")[:120]]) + "\n")
+    print(c["JUDOL"], c["BERITA"], c["BUKAN"], c["CEK"], ",".join(p[0] for p in pos if p[3] == "JUDOL")[:300] or "-")
+PYJUDOL
+  }
   for P in "${PATHS[@]}"; do
     find "$P" -mindepth 1 -maxdepth 4 -name wp-config.php -not -path '*/wp-content/*' 2>/dev/null | grep -vE "$PRUNE" | while read -r W; do
       DB=$(grep -oP "define\(\s*['\"]DB_NAME['\"]\s*,\s*['\"]\K[^'\"]+" "$W" | head -1)
@@ -527,8 +598,13 @@ if [ $DODB -eq 1 ]; then
       [[ "$DB" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && "$PF" =~ ^[A-Za-z0-9_-]+$ ]] || { printf '%s\t%s\n' "$W" "nama database/prefix tidak wajar" >> "$DBERR"; continue; }
       q(){ timeout 60 "$MYSQL" -N -B --database="$DB" -e "$1" 2>>"$OUTDIR/.db.err" </dev/null; }
       : > "$OUTDIR/.db.err"
-      j=$(q "select count(*) from \`${PF}posts\` where post_status='publish' and (post_title regexp '(^|[^a-z])(casino|kasino|togel|gacor|maxwin|sbobet)([^a-z]|\$)' or post_content regexp 'slot gacor|situs (judi|slot|togel)|maxwin|sbobet')")
-      [ "${j:-0}" -gt 0 ] && add SEDANG db-pos-judol "$W" "$DB: $j pos"
+      j=$(q "select count(*) from \`${PF}posts\` where post_type in ('post','page') and post_status in ('publish','future','draft','private') and (lower(post_title) rlike '(slot|gacor|toto|judi|casino|kasino|togel|maxwin|poker|zeus|olympus|blackjack|roulette|baccarat|sportsbook|betting|taruhan|bandar|freebet|domino)' or lower(post_content) rlike '(slot gacor|situs toto|togel online|maxwin|judi online|link alternatif|rtp live|bonus new member|casino online|online casino)')")
+      if [ "${j:-0}" -gt 0 ] && [ -n "$JUDOLPY" ]; then
+        read -r jj jb jn jc jid < <(timeout 300 nice -n19 python3 -I "$JUDOLPY" "$MYSQL" "$DB" "$PF" "$OUTDIR/judol.tsv" 2>/dev/null)
+        if [ "${jj:-0}" -gt 3 ]; then add SEDANG db-situs-judol "$W" "$DB: $jj pos JUDOL (ID $jid), berita $jb, bukan judi $jn; situs spam judol atau banyak sisipan → hapus pos JUDOL, rincian judol.tsv"
+        elif [ "${jj:-0}" -gt 0 ]; then add SEDANG db-pos-judol "$W" "$DB: $jj pos JUDOL sisipan (ID $jid), berita $jb; hapus posnya saja dan cari akun yang menyisipkan"
+        elif [ "${jc:-0}" -gt 0 ]; then add INFO db-pos-judi-cek "$W" "$DB: $jc pos berbau judi belum jelas (berita $jb), lihat judol.tsv"; fi
+      elif [ "${j:-0}" -gt 0 ]; then add SEDANG db-pos-judol "$W" "$DB: $j pos berbau judi (python3 tidak ada, belum dipilah)"; fi
       a=$(q "select group_concat(u.user_login,'(',date(u.user_registered),')') from \`${PF}users\` u join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' and m.meta_value like '%administrator%' where u.user_registered > now() - interval 30 day")
       [ -n "$a" ] && [ "$a" != NULL ] && add SEDANG db-admin-baru "$W" "$DB: $a"
       # pos uji coba peretas (judul acak hex atau test+angka) — tanda akun admin sudah dipakai orang lain
@@ -595,7 +671,7 @@ if [ $DODB -eq 1 ]; then
       if [ -s "$OUTDIR/.db.err" ]; then printf '%s\t%s\n' "$W" "$(head -1 "$OUTDIR/.db.err" | cut -c1-200)" >> "$DBERR"; else echo "$W" >> "$DBOK"; fi
     done
   done
-  rm -f "$OUTDIR/.db.err"
+  rm -f "$OUTDIR/.db.err" "$OUTDIR/.judol.py"
   echo "-- database diperiksa: $(wc -l < "$DBOK") situs, gagal: $(wc -l < "$DBERR")"
   [ -s "$DBERR" ] && add INFO db-tidak-terbaca "-" "$(wc -l < "$DBERR") situs → $DBERR"
 fi
