@@ -15,6 +15,7 @@ Dibuat dari pengalaman razia webshell & SEO-spam (judol) di server hosting nyata
 - [Cara kerja](#cara-kerja)
 - [Alur kerja yang disarankan](#alur-kerja-yang-disarankan)
 - [Contoh cron](#contoh-cron)
+- [Pengawas judol (otomatis)](#pengawas-judol-otomatis)
 - [Tips & masalah umum](#tips--masalah-umum)
 - [Peringatan](#peringatan)
 
@@ -182,6 +183,30 @@ awk -F'\t' '$1=="TINGGI"{print $3}' /root/malscan-serverhosting/scan/*/laporan.t
 # hanya cek tingkat server (cepat), tiap jam
 15 * * * * /usr/local/sbin/malscan-serverhosting --server --tanpa-mail >/dev/null 2>&1
 ```
+
+## Pengawas judol (otomatis)
+
+`malscan-serverhosting` hanya **melaporkan** pos judol di database. Folder [`pengawas-judol/`](pengawas-judol/) berisi pengawas terpisah yang **bertindak sendiri**, khusus untuk akun cPanel yang pernah kena judol:
+
+- **Pelaku**: akun yang pernah disuspend dengan alasan berisi `judi`, `judol`, `razia` atau `gambling` (dibaca dari `/var/cpanel/accounting.log`). Pos judol baru dihapus (dengan backup), lalu akunnya disuspend ulang. Halaman depan situs yang seluruhnya judi juga memicu suspend ulang.
+- **Korban**: akun yang pernah dibersihkan dari judol titipan peretas (path `/home/<user>/` muncul di berkas jejak, lihat `JEJAK`). Pos judol baru hanya dihapus, akunnya tidak disuspend.
+- Tambahan manual di `/etc/pengawas-judol.tambahan` (baris `user pelaku` atau `user korban`). Pos yang sudah dicek dan bukan judol bisa dikecualikan di `/etc/pengawas-judol.abaikan` (baris `namadb:ID`).
+
+Pos dinilai judol bila judulnya promosi judi tanpa kata berita (razia, polisi, korban, dll.), berisi minimal 2 link ke domain judi luar, atau isinya penuh istilah promosi judi. **Halaman (page) yang hanya disisipi link tidak dihapus**, cukup dilaporkan untuk dibersihkan manual. Hanya pos yang berubah sejak pemeriksaan terakhir yang dicek (status di `/var/lib/pengawas-judol/status.json`), kecuali dengan `--semua`.
+
+Pemasangan:
+
+```bash
+mkdir -p /opt/pengawas-judol
+cp pengawas-judol/pengawas-judol.py pengawas-judol/hapus-pos.py /opt/pengawas-judol/
+cp pengawas-judol/pengawas-judol.conf.contoh /etc/pengawas-judol.conf   # opsional, ubah PESAN_SUSPEND
+python3 -I /opt/pengawas-judol/pengawas-judol.py --uji --semua           # uji dulu, tanpa perubahan
+cp pengawas-judol/pengawas-judol.cron /etc/cron.d/pengawas-judol          # tiap 3 jam
+```
+
+Opsi: `--uji` (tanpa perubahan), `--semua` (semua pos), `--termasuk-suspend` (cek juga akun yang sedang disuspend), `--akun u1,u2`. Log di `/var/log/pengawas-judol.log`, backup pos yang dihapus di `/var/lib/pengawas-judol/backup/<tanggal>/<db>.sql.gz` (pulihkan dengan `zcat berkas | mariadb <db>`). Laporan dikirim ke `MAILTO` bila ada tindakan.
+
+`hapus-pos.py` juga bisa dipakai sendiri: masukan lewat stdin `wp-config.php<TAB>ID<TAB>judul`, bawaan `DRY=1` (hanya uji); `DRY=0 OUT=/folder/backup` untuk benar-benar menghapus. Pos hanya dihapus bila judulnya masih sama.
 
 ## Tips & masalah umum
 

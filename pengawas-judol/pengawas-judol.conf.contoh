@@ -1,0 +1,9 @@
+# /etc/pengawas-judol.conf — semua baris opsional
+# Alasan suspend yang tampil di WHM/cPanel (tanggal ditambahkan otomatis)
+PESAN_SUSPEND="Akun disuspend otomatis: postingan/situs judi online (judol) ditemukan lagi di website pada akun hosting ini. Hubungi support hosting."
+# Penerima laporan; kosong = ambil MAILTO dari /etc/malscan-serverhosting.conf
+MAILTO=
+# Berkas jejak pembersihan lama (pola glob, pisah spasi); akun yang muncul di sini = korban
+JEJAK="/root/judol-hapus-*/log.tsv /root/malscan-serverhosting/karantina/*judol*/manifest.tsv"
+# Lokasi hapus-pos.py; bawaan: satu folder dengan pengawas-judol.py
+#HAPUS=/opt/pengawas-judol/hapus-pos.py

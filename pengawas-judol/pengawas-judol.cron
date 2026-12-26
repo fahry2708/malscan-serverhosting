@@ -1,0 +1,2 @@
+# /etc/cron.d/pengawas-judol — tiap 3 jam, menit ke-20
+20 */3 * * * root nice -n19 ionice -c3 /usr/bin/python3 -I /opt/pengawas-judol/pengawas-judol.py >/dev/null 2>&1
