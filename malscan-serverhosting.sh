@@ -27,7 +27,7 @@
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=2.0.1
+VERSION=2.1.0
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -244,6 +244,16 @@ for P in "${PATHS[@]}"; do
   find "$P" -mindepth 1 -maxdepth 5 -type d -path '*/wp-content/plugins' 2>/dev/null | grep -vE "$PRUNE" | while IFS= read -r pd; do
     ls -1 "$pd" 2>/dev/null | grep -xiE 'ioxi|zeddnin|kicau-mania|wp-compat|plugin-premium|master-guardian|seo-manage' | while IFS= read -r x; do
       add SEDANG plugin-dikenal-peretas "$pd/$x" "nama plugin yang pernah dipasang peretas, cek isinya"; done
+    # konektor "penempatan link" yang dikendalikan dari luar (pola plugin bbc: placements + watchdog yang memasang ulang dirinya)
+    for x in "$pd"/*/watchdog-stub.php; do
+      [ -f "$x" ] && ls "$(dirname "$x")"/includes/class-*-placements.php >/dev/null 2>&1 && add MANUAL plugin-penempatan-link "$(dirname "$x")" "plugin penyisip link judi/spam yang dikendalikan dari luar; karantina foldernya + mu-plugin watchdog-nya, hapus opsi <nama>_* di database"; done
+    wc=${pd%/plugins}
+    for x in "$wc"/mu-plugins/*.php; do
+      [ -f "$x" ] && grep -qaE 'class_exists\(.[A-Za-z]+_Watchdog.\)|reinstalls the signed plugin package|keeps [A-Za-z]+ active \(activating it' "$x" && add MANUAL mu-watchdog "$x" "mu-plugin yang memasang/mengaktifkan ulang plugin penyisip; karantina bersama pluginnya"; done
+    # cloaking SEO di functions.php tema: isi berbeda khusus untuk bot Google (diapit penanda /* <md5> */)
+    for x in "$wc"/themes/*/functions.php; do
+      [ -f "$x" ] && grep -qa 'ipranges/goog\.txt' "$x" && grep -qaE 'wp_custom_filters|get_option\(md5\(sha1\(\$_SERVER\[.HTTP_HOST.\]\)\)\)' "$x" \
+        && add MANUAL tema-cloaking-seo "$x" "$(grep -aoE -m1 '/\* [0-9a-f]{32} \*/' "$x") blok sisipan di antara dua penanda itu; buang bloknya, hapus opsi wp_custom_filters/wp_custom_range/md5(sha1(host)) di database"; done
     fm=$(ls -1 "$pd" 2>/dev/null | grep -iE 'file-?manager|filester|wpide|fileorganizer|file-?browser|wp-file' | tr '\n' ' ')
     [ "$(wc -w <<< "$fm")" -ge 3 ] && add SEDANG banyak-file-manager "$pd" "$fm(peretas sering memasang beberapa file manager sekaligus)"
   done
@@ -658,6 +668,12 @@ PYJUDOL
       [ -n "$tu" ] && [ "$tu" != NULL ] && add SEDANG db-pos-uji-peretas "$W" "$DB: pos uji coba khas peretas: $tu; cek siapa pembuatnya"
       o=$(q "select group_concat(option_name) from \`${PF}options\` where option_name not like '%transient%' and option_value regexp 'eval\\\\(|base64_decode\\\\(|<script[^>]+src=[^>]*(\\\\.cam|\\\\.xyz|\\\\.top|\\\\.icu|\\\\.click)/|String\\\\.fromCharCode\\\\(|content-slot-[0-9]+|z-index: ?-9999; ?opacity: ?0|left: ?-[0-9]{4,}px;?.{1,2}><p>|kinroyal'")
       [ -n "$o" ] && [ "$o" != NULL ] && add SEDANG db-opsi-mencurigakan "$W" "$DB: $o"
+      # opsi milik plugin penyisip link dan cloaking SEO tema
+      cl=$(q "select group_concat(option_name) from \`${PF}options\` where option_name in ('wp_custom_filters','wp_custom_range','bbc_placements','bbc_watchdog','bbc_commands') or (option_name regexp '^[a-z]+_placements\$' and option_value like '%position:absolute%left:-%')")
+      [ -n "$cl" ] && [ "$cl" != NULL ] && add MANUAL db-opsi-cloaking "$W" "$DB: $cl (data plugin penyisip link / cloaking SEO)"
+      # administrator tanpa email: pola admin siluman (tanggal daftar sering dimundurkan, jadi tidak tertangkap cek admin baru)
+      ae=$(q "select group_concat(u.user_login) from \`${PF}users\` u join \`${PF}usermeta\` m on m.user_id=u.ID and m.meta_key='${PF}capabilities' and m.meta_value like '%administrator%' where u.user_email=''")
+      [ -n "$ae" ] && [ "$ae" != NULL ] && add SEDANG db-admin-tanpa-email "$W" "$DB: $ae (admin tanpa email, sering admin siluman peretas: web_option, devauth, cmsuser, ...)"
       b=$(q "select group_concat(option_name) from \`${PF}options\` where option_value like 'PD9waH%'")
       [ -n "$b" ] && [ "$b" != NULL ] && add SEDANG db-opsi-php "$W" "$DB: opsi berisi PHP base64: $b"
       # script sisipan yang sudah pasti jahat (pemuat kode dari luar/blockchain, artikel palsu "crack/torrent")
