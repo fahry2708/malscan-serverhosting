@@ -27,7 +27,7 @@
 # TIDAK pernah dipindah — ditandai MANUAL karena harus dibersihkan, bukan dibuang.
 # Berkas inti WordPress dibandingkan dengan checksum resmi api.wordpress.org (butuh python3 + internet).
 set -o pipefail
-VERSION=2.0.0
+VERSION=2.0.1
 usage() { sed -n '2,/^set -o/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "malscan-serverhosting: $*" >&2; exit 1; }
 need() { [ -n "$2" ] && [ "${2#-}" = "$2" ] || die "opsi $1 butuh nilai"; }
@@ -568,12 +568,12 @@ if [ $DODB -eq 1 ]; then
   JUDOLPY=""; command -v python3 >/dev/null && { JUDOLPY=$OUTDIR/.judol.py; cat > "$JUDOLPY" <<'PYJUDOL'
 import re, sys, subprocess, base64, collections
 # klasifikasi pos berbau judi: JUDOL (spam/promosi), BERITA (berita/edukasi), BUKAN (salah tangkap)
-FP = re.compile(r"bandar (lampung|seri|udara|baru|jaya|sakti)|bandara|syahbandar|pelabuhan|\btotok\w*|\btoto (invitation|wolff|santoso|suwarto)|\bresti toto|death'?s roulette|\bto·|\bban·dar|kbbi|(biar|bikin|lebih|agar|supaya|makin) gacor|(burung|kenari|ciblek|murai|kicau|lovebird|perkutut)\b[^.]{0,60}gacor", re.I)
+FP = re.compile(r"bandar (lampung|seri|udara|baru|jaya|sakti)|bandara|syahbandar|pelabuhan|\btotok\w*|\btoto (invitation|wolff|santoso|suwarto)|\bresti toto|death'?s roulette|\bto·|\bban·dar|kbbi|(biar|bikin|lebih|agar|supaya|makin) gacor|(burung|kenari|ciblek|murai|kicau|lovebird|perkutut)\b[^.]{0,60}gacor|(kendaraan|mesin|motor|mobil|ponsel|hp|laptop|performa)\b[^.]{0,40}gacor", re.I)
 CORE = re.compile(r"\b(judi|judol|perjudian|slots?|casino\w*|kasino\w*|kasyn\w*|cassino|togel|toto(4d|macau)?|poker\w*|betting|bets?|bovada|gambl\w*|blackjack|roulette|baccarat|sportsbook|bookmaker|taruhan|jackpot|apuestas|joker123|bandarq|sbobet|pragmatic\w*|olxtoto|cuan128|bola88|poker88|we88|mostbet|most bet|domino ?qq|qq\w*|spin|rtp|penjudi|berjudi|pkv|shio|syair|togog|pokies|bettors?|wager\w*|sportsbetting|jogo|gacor|maxwin|freebet|domino\w*|slot\d+|link alternatif|bonus deposit|tanpa deposit|deposit (via|pulsa)|kronors?|spel\w*|wildz|conquestador)\b", re.I)
 INDO = re.compile(r"\b(yang|dan|di|ke|dari|untuk|dengan|ini|itu|cara|apa|kenapa|mengapa|bisa|sudah|tidak|tempat|harga|jasa)\b", re.I)
 ENG = re.compile(r"\b(the|and|of|with|you|are|is|on-line|online|games?|machines?|people|which|that)\b", re.I)
 PROMO = re.compile(r"\b(situs|agen|bandar(q| togel| judi)|terbaik|terpercaya|resmi|cara (main|bermain|daftar|menang)|panduan|tips|trik|strategi|rekomendasi|menguntungkan|menyenangkan|sensasi|nikmati|keuntungan|bermain|main|daftar|login|link|gacor|maxwin|bonus|deposit|room|turnamen|duit|uang asli|original|rahasia|menang|kemenangan|populer|tersedia|game|permainan|olahraga)\b", re.I)
-NEWS = re.compile(r"\b(polisi|polres|polda|polsek|kapolres|kapolda|ditangkap|tangkap|tersangka|diamankan|razia|satgas|berantas|memerangi|perangi|bahaya|dampak|korban|kecanduan|ketagihan|komdigi|kominfo|blokir|diblokir|haram|mui|ojk|ppatk|pengadilan|vonis|divonis|sidang|pidana|uu|ite|hukum|curi|mencuri|gelapkan|hancurkan|geram|pelajar|siswa|warga|pria|wanita|emak|ibu|ayah|suami|istri|bunuh|cerai|utang|pinjol|hati-hati|waspada|dikenakan|diretas|berkedok|terselubung|candu|bui|mitos|fakta|grebek|mafia|cegah|pencegahan|sosialisasi|edukasi|imbau|larang|jauhi|rehabilitasi|ungkap|bongkar|gerebek|digerebek|asn|pns|tni|pejabat|kades|bupati|presiden|menteri|dpr|dprd|polri|kejari|kejaksaan|pemerintah|pemkab|pemprov|provinsi|kabupaten|dikuasai|berubah jadi|marak|merajalela|ancaman|diam-diam|diam - diam|bos|pelarian|mafia|beroperasi|kasus)\b", re.I)
+NEWS = re.compile(r"\b(polisi|polres|polda|polsek|kapolres|kapolda|ditangkap|tangkap|tersangka|diamankan|razia|satgas|berantas|memerangi|perangi|bahaya|dampak|korban|kecanduan|ketagihan|komdigi|kominfo|blokir|diblokir|haram|mui|ojk|ppatk|pengadilan|vonis|divonis|sidang|pidana|uu|ite|hukum|curi|mencuri|gelapkan|hancurkan|geram|pelajar|siswa|warga|pria|wanita|emak|ibu|ayah|suami|istri|bunuh|cerai|utang|pinjol|hati-hati|waspada|dikenakan|diretas|berkedok|terselubung|candu|bui|mitos|fakta|grebek|mafia|cegah|pencegahan|sosialisasi|edukasi|imbau|larang|jauhi|rehabilitasi|ungkap|bongkar|gerebek|digerebek|asn|pns|tni|pejabat|kades|bupati|presiden|menteri|dpr|dprd|polri|kejari|kejaksaan|pemerintah|pemkab|pemprov|provinsi|kabupaten|dikuasai|berubah jadi|marak|merajalela|ancaman|diam-diam|diam - diam|bos|pelarian|mafia|beroperasi|kasus|diduga|tolak|menolak|dicoret|bansos|terlibat|istana|menkominfo|aiptu|bripka|brigadir|ipda|iptu|akp|kompol)\b", re.I)
 STRONG = re.compile(r"\b(polisi|polres|polda|polsek|kapolres|kapolda|bareskrim|ditangkap|tersangka|diamankan|satgas|kominfo|komdigi|pengadilan|vonis|divonis|pidana|bupati|menteri|presiden|mui|ojk|ppatk|warga|pelajar|emak|pria|wanita|uu ite|curi|gelapkan|gerebek|digerebek|memerangi|berantas)\b", re.I)
 TIPS = re.compile(r"\b(cara|tips|trik|rumus|kode|syair|prediksi|panduan|mengenal|pelajari|bonanza)\b", re.I)
 MEREK = re.compile(r"\b(cuan128|olxtoto|joker123|bandarq|bola88|poker88|pragmatic4d|we88|mostbet|sbobet)\b", re.I)
@@ -587,7 +587,9 @@ def klas(title, teks, doms):
     jd = [d for d in doms if JUDIDOM.search(d)]
     if jd and not STRONG.search(t): return "JUDOL", "link ke situs judi " + jd[0]
     if ct and NEWS.search(title) and not jd: return "BERITA", "judul berita"
-    if (ct and not INDO.search(title) and not STRONG.search(t) and len(INDO.findall(teks[:400])) < 4) or (len(ENG.findall(teks)) >= 3 and not INDO.search(title + " " + teks[:120])):
+    # bahasa asing: kata Inggris harus jauh lebih banyak dari kata Indonesia di seluruh isi ("judi online" di berita Indonesia bukan tanda asing)
+    ne, ni = len(ENG.findall(teks)), len(INDO.findall(teks))
+    if (ct and not INDO.search(title) and not STRONG.search(t) and len(INDO.findall(teks[:400])) < 4) or (ne >= 3 and ni * 3 < ne and not INDO.search(title + " " + teks[:120])):
         return "JUDOL", "artikel judi bahasa asing"
     if ct and TIPS.search(title) and not STRONG.search(t): return "JUDOL", "tips/cara main judi"
     if NEWS.search(t) and not re.search(r"\b(situs|agen|daftar|login|gacor|maxwin|bonus|deposit)\b", ti, re.I): return "BERITA", "berita/edukasi"
